@@ -1,20 +1,59 @@
 "use client";
 
 import { useMemo, useRef } from "react";
-import { formatLastPlayedDays, getContinueGames, getStoryProgressPercent } from "@/lib/stats";
+import { formatLastPlayedDays, getContinueGames, getLeavingGames, getStoryProgressPercent } from "@/lib/stats";
 import { formatMinutes } from "@/lib/suggest";
 import type { Game } from "@/lib/types";
 import { platformsOf } from "./GameCard";
 import { Cover, PlatformPill } from "./ui";
 
-export function ContinueRow({
-  games,
-  onOpen,
-}: {
-  games: readonly Game[];
-  onOpen: (game: Game) => void;
-}) {
+type RowProps = { games: readonly Game[]; onOpen: (game: Game) => void };
+
+export function ContinueRow({ games, onOpen }: RowProps) {
   const items = useMemo(() => getContinueGames(games, 12), [games]);
+  return (
+    <GameRow
+      title="Weiterspielen"
+      subtitle="Zuletzt gespielte, noch offene Spiele deiner Sammlung"
+      items={items}
+      onOpen={onOpen}
+      label={(g) => formatLastPlayedDays(g.lastPlayed)}
+    />
+  );
+}
+
+export function LeavingRow({ games, onOpen, onShowAll }: RowProps & { onShowAll: () => void }) {
+  const all = useMemo(() => getLeavingGames(games), [games]);
+  return (
+    <GameRow
+      title="Verlässt bald den Game Pass"
+      subtitle="Noch offen und sonst nirgends in deiner Sammlung"
+      items={all.slice(0, 12)}
+      total={all.length}
+      onOpen={onOpen}
+      onShowAll={all.length > 12 ? onShowAll : undefined}
+      label={(g) => (g.ttbNormally ? `Hauptstory ${formatMinutes(g.ttbNormally)}` : "Dauer unbekannt")}
+    />
+  );
+}
+
+function GameRow({
+  title,
+  subtitle,
+  items,
+  total = items.length,
+  onOpen,
+  onShowAll,
+  label,
+}: {
+  title: string;
+  subtitle: string;
+  items: Game[];
+  total?: number;
+  onOpen: (game: Game) => void;
+  onShowAll?: () => void;
+  label: (game: Game) => string;
+}) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
 
   if (items.length === 0) return null;
@@ -26,17 +65,22 @@ export function ContinueRow({
   };
 
   return (
-    <section className="@container card w-full min-w-0 max-w-full overflow-hidden p-3.5 @3xl:p-4" aria-label="Weiterspielen">
+    <section className="@container card w-full min-w-0 max-w-full overflow-hidden p-3.5 @3xl:p-4" aria-label={title}>
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[clamp(0.95rem,1.2vw,1.05rem)] font-semibold">Weiterspielen</h2>
+            <h2 className="text-[clamp(0.95rem,1.2vw,1.05rem)] font-semibold">{title}</h2>
             <span className="rounded-full bg-violet-500/20 px-2 py-0.5 text-xs font-medium text-violet-200 tabular-nums">
-              {items.length}
+              {total}
             </span>
           </div>
-          <p className="text-xs text-white/55">Zuletzt gespielte, noch offene Spiele deiner Sammlung</p>
+          <p className="text-xs text-white/55">{subtitle}</p>
         </div>
+        {onShowAll && (
+          <button type="button" className="btn-ghost ml-auto shrink-0 px-3 text-xs" onClick={onShowAll}>
+            Alle zeigen
+          </button>
+        )}
 
         {items.length > 4 && (
           <div className="hidden items-center gap-1.5 sm:flex">
@@ -65,7 +109,7 @@ export function ContinueRow({
         className="no-scrollbar flex w-full min-w-0 max-w-full snap-x snap-mandatory gap-2.5 overflow-x-auto pb-1 sm:gap-3"
       >
         {items.map((game) => {
-          const lastPlayedLabel = formatLastPlayedDays(game.lastPlayed);
+          const line = label(game);
           const progress = getStoryProgressPercent(game);
           const platforms = platformsOf(game);
 
@@ -102,12 +146,12 @@ export function ContinueRow({
                   <div className="line-clamp-2 min-h-[2.4em] text-xs font-medium leading-tight break-words sm:text-[13px]">
                     {game.title}
                   </div>
-                  {lastPlayedLabel && (
-                    <div className="truncate text-[11px] text-white/55">{lastPlayedLabel}</div>
+                  {line && (
+                    <div className="truncate text-[11px] text-white/55">{line}</div>
                   )}
                 </div>
 
-                {progress !== null && (
+                {!!progress && (
                   <div className="space-y-1 pt-0.5">
                     <div
                       role="progressbar"

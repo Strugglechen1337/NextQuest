@@ -187,3 +187,13 @@ select.input option {
     scroll-behavior: auto !important;
   }
 }
+
+/* Leiste der Mehrfachauswahl: über der unteren Navigation (Handy) bzw. am unteren Rand */
+.selection-bar {
+  bottom: calc(4.5rem + env(safe-area-inset-bottom));
+}
+@media (min-width: 768px), (max-height: 479px) {
+  .selection-bar {
+    bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+}

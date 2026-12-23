@@ -11,7 +11,7 @@ export async function GET(req: Request) {
   const yearParam = url.searchParams.get("year");
   const requestedYear = yearParam ? Number(yearParam) : undefined;
   return handle(() => {
-    const games = listGamesSlim();
+    const games = listGamesSlim().filter((g) => !g.hidden);
     const snapshots = db()
       .prepare("SELECT id, game_id, platform, taken_at, playtime_min FROM playtime_snapshots ORDER BY id ASC")
       .all() as unknown as PlaytimeSnapshotRow[];

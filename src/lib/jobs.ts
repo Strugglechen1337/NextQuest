@@ -134,6 +134,11 @@ async function execute(job: Job) {
   }
 }
 
+/** Vor dem Austausch der Datenbank: weder Hintergrundjob noch direkter Abgleich darf laufen. */
+export function assertIdle() {
+  if (state.running || activeSyncCount() > 0) throw new Error("Gerade läuft noch ein Abgleich – bitte danach erneut versuchen.");
+}
+
 export function startJob(kind: JobKind): Job {
   if (state.running) return state.running;
   // Während eines Server-Updates keine neuen Jobs (siehe maintenance.ts)

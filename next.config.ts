@@ -7,7 +7,7 @@ const nextConfig: NextConfig = {
   output: demo ? "export" : "standalone",
   ...(demo ? { basePath: "/NextQuest", trailingSlash: true, pageExtensions: ["tsx"], images: { unoptimized: true } } : {}),
   // Next.js 16.4 führt den Content-Type von API-Antworten intern als Liste, die eingebaute gzip-Komprimierung
-  // überspringt sie deshalb. Hier vorab gesetzt, werden die beiden großen Antworten gepackt (3,4 MB → rund 0,2 MB).
+  // überspringt sie deshalb. Hier vorab gesetzt, werden die beiden großen Antworten gepackt (bei rund 1.900 Spielen 3,4 MB → 0,4 MB).
   ...(demo ? {} : {
     headers: async () => ["/api/library", "/api/stats/year"].map((source) => ({
       source,

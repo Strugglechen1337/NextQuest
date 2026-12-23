@@ -37,6 +37,7 @@ interface GameRow {
   status: string | null;
   user_note: string | null;
   user_rating: number | null;
+  hidden: number | null;
   enrich_state: Game["enrichState"];
 }
 
@@ -139,6 +140,7 @@ export function listGames(): Game[] {
       status: effectiveStatus(g.status, !!g.completed),
       userNote: g.user_note,
       userRating: g.user_rating,
+      hidden: !!g.hidden,
       enrichState: g.enrich_state,
       ownerships: os.map((o) => ({
         id: o.id,
@@ -188,7 +190,8 @@ export function gameSummary(gameId: number): Pick<Game, "summary" | "summaryDe" 
   return { summary: g.summary, summaryDe: g.summary_de, summaryDeSource: descriptionSource(g.summary_de_state) };
 }
 
-export function stats(games: Game[]): LibraryStats {
+export function stats(all: Game[]): LibraryStats {
+  const games = all.filter((g) => !g.hidden);
   return {
     germanTexts: games.filter((g) => g.summaryDe).length,
     total: games.length,
@@ -198,6 +201,7 @@ export function stats(games: Game[]): LibraryStats {
     playtimeMin: games.reduce((s, g) => s + g.playtimeMin, 0),
     gamePassOnly: games.filter((g) => !g.owned && g.inGamePass).length,
     pendingEnrich: games.filter((g) => g.enrichState === "pending").length,
+    notFound: games.filter((g) => g.enrichState === "notfound").length,
   };
 }
 
@@ -369,10 +373,11 @@ export function mergeGames(fromId: number, intoId: number) {
   }
   d.prepare(
     `UPDATE games SET completed = MAX(completed, (SELECT completed FROM games WHERE id = ?)),
+      hidden = MIN(COALESCE(hidden, 0), (SELECT COALESCE(hidden, 0) FROM games WHERE id = ?)),
       session_pref = COALESCE(session_pref, (SELECT session_pref FROM games WHERE id = ?)),
       summary_de = COALESCE(NULLIF(summary_de, ''), (SELECT summary_de FROM games WHERE id = ?)),
       summary_de_state = CASE WHEN NULLIF(summary_de, '') IS NOT NULL THEN summary_de_state ELSE (SELECT summary_de_state FROM games WHERE id = ?) END WHERE id = ?`,
-  ).run(fromId, fromId, fromId, fromId, intoId);
+  ).run(fromId, fromId, fromId, fromId, fromId, intoId);
   d.prepare("UPDATE ownerships SET game_id = ? WHERE game_id = ?").run(intoId, fromId);
   d.prepare("DELETE FROM games WHERE id = ?").run(fromId);
 }
@@ -390,6 +395,25 @@ function saveOwnershipExtras(input: OwnershipInput) {
 export function setGameStatus(gameId: number, status: GameStatus) {
   if (!Object.hasOwn(GAME_STATUSES, status)) throw new Error("Ungültiger Status");
   db().prepare("UPDATE games SET status = ?, completed = ?, completed_at = CASE WHEN ? THEN COALESCE(completed_at, datetime('now')) END, completed_on = CASE WHEN ? AND completed = 0 THEN COALESCE(completed_on, (SELECT substr(MAX(unlocked_at), 1, 10) FROM achievement_unlocks WHERE game_id = ?)) ELSE completed_on END WHERE id = ?").run(status, status === "completed" ? 1 : 0, status === "completed" ? 1 : 0, status === "completed" ? 1 : 0, gameId, gameId);
+}
+
+export function setHidden(gameId: number, hidden: unknown) {
+  if (typeof hidden !== "boolean") throw new Error("Ungültige Angabe zum Ausblenden");
+  db().prepare("UPDATE games SET hidden = ? WHERE id = ?").run(hidden ? 1 : 0, gameId);
+}
+
+/** Mehrere Spiele auf einmal ändern (Mehrfachauswahl in der Bibliothek): alle oder keins. */
+export function updateGames(ids: unknown, change: { status?: GameStatus; hidden?: unknown }): number {
+  if (!Array.isArray(ids) || !ids.length || ids.length > 10000 || !ids.every((id) => Number.isInteger(id) && id > 0)) throw new Error("Bitte mindestens ein Spiel auswählen.");
+  if (change.status === undefined && change.hidden === undefined) throw new Error("Keine Änderung angegeben.");
+  const unique = [...new Set(ids as number[])];
+  tx(() => {
+    for (const id of unique) {
+      if (change.status !== undefined) setGameStatus(id, change.status);
+      if (change.hidden !== undefined) setHidden(id, change.hidden);
+    }
+  });
+  return unique.length;
 }
 
 export function setCompletedOn(gameId: number, value: unknown) {
@@ -437,7 +461,7 @@ function deleteWithGames(where: string, value: number | string) {
 }
 
 /** Vom Nutzer selbst gepflegte Angaben, die kein Abgleich löschen darf. */
-const HAS_USER_DATA = `(games.completed = 1 OR COALESCE(games.status, 'open') != 'open' OR COALESCE(games.user_note, '') != ''
+const HAS_USER_DATA = `(games.completed = 1 OR COALESCE(games.hidden, 0) = 1 OR COALESCE(games.status, 'open') != 'open' OR COALESCE(games.user_note, '') != ''
   OR games.user_rating IS NOT NULL OR games.completed_on IS NOT NULL OR games.session_pref IS NOT NULL
   OR EXISTS (SELECT 1 FROM suggestion_feedback f WHERE f.game_id = games.id))`;
 

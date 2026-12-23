@@ -22,7 +22,7 @@ export async function GET(req: Request) {
   const { format, width, height } = getShareImageDimensions(formatParam);
   const isStory = format === "story";
 
-  const games = listGames();
+  const games = listGames().filter((g) => !g.hidden);
   const snapshots = db()
     .prepare("SELECT id, game_id, platform, taken_at, playtime_min FROM playtime_snapshots ORDER BY id ASC")
     .all() as unknown as PlaytimeSnapshotRow[];

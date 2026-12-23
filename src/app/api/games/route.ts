@@ -1,6 +1,15 @@
 import { handle } from "@/lib/api";
-import { upsertOwnership, type GameMeta } from "@/lib/library";
+import { updateGames, upsertOwnership, type GameMeta } from "@/lib/library";
+import type { GameStatus } from "@/lib/game-status";
 import { PLATFORMS, type PlatformId } from "@/lib/platforms";
+
+/** Status setzen oder ausblenden für mehrere Spiele auf einmal */
+export async function PATCH(req: Request) {
+  return handle(async () => {
+    const { ids, status, hidden } = (await req.json()) as { ids?: unknown; status?: GameStatus; hidden?: unknown };
+    return { count: updateGames(ids, { status, hidden }) };
+  });
+}
 
 /** Spiel manuell hinzufügen (z. B. Switch, Ubisoft) */
 export async function POST(req: Request) {

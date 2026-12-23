@@ -80,6 +80,15 @@ export function GameDetail({
               Zuordnung ändern
             </button>
           )}
+          <button
+            type="button"
+            className="btn-ghost"
+            disabled={busy}
+            title={game.hidden ? undefined : "Erscheint nur noch unter dem Filter „Ausgeblendet“ und zählt nicht mehr mit"}
+            onClick={() => run(() => api(`/api/games/${game.id}`, { method: "PATCH", body: { hidden: !game.hidden } }), true)}
+          >
+            {game.hidden ? "Wieder anzeigen" : "Ausblenden"}
+          </button>
         </div>
       }
     >

@@ -42,9 +42,9 @@ In [`docker-compose.yml`](../docker-compose.yml) ist ein optionaler `watchtower`
 
 - Alle persistenten Daten liegen im Container unter `/data` (in `docker-compose.yml` als Volume `nextquest-data:/data` eingebunden).
 - NextQuest legt automatische und manuelle Datenbanksicherungen selbstständig im Unterordner **`/data/backups`** ab.
-- Wiederherstellen: Container stoppen, gewünschte Sicherung aus `/data/backups` als `/data/nextquest.db` zurückkopieren, Container starten (eine Wiederherstellung per Knopf in der App gibt es noch nicht).
+- Wiederherstellen: in der App unter *Einrichtung → Sicherung* auf „Zurückspielen“ tippen. Der jetzige Stand wird vorher gesichert, die Zugänge zu den Plattformen bleiben unverändert. Startet die App nicht mehr: Container stoppen, gewünschte Sicherung aus `/data/backups` als `/data/nextquest.db` zurückkopieren (vorhandene `nextquest.db-wal` und `-shm` löschen), Container starten.
 
 ## 4. Nützliche Endpunkte
 
 - `GET /api/health` → `{"ok":true}`, sobald App und SQLite-Datenbank bereit sind (auch bei gesetztem `APP_PASSWORD` ohne Anmeldung erreichbar, wird vom Docker-`HEALTHCHECK` genutzt).
-- `GET /api/version` → `{"version":"0.2.1","commit":"abc1234","builtAt":"…"}` – laufende Version und Commit-Stand des Images. Ist `APP_PASSWORD` gesetzt, ist Basic-Auth nötig (`curl -u x:<passwort> …`).
+- `GET /api/version` → `{"version":"0.3.0","commit":"abc1234","builtAt":"…"}` – laufende Version und Commit-Stand des Images. Ist `APP_PASSWORD` gesetzt, ist Basic-Auth nötig (`curl -u x:<passwort> …`).

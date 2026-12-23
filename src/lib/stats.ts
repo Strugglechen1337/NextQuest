@@ -10,7 +10,7 @@ import { ENDLESS_MINUTES } from "./duration";
  */
 export function getContinueGames(games: readonly Game[], limit = 12): Game[] {
   return games
-    .filter((g) => !g.completed && g.status !== "abandoned" && !!g.lastPlayed && !Number.isNaN(Date.parse(g.lastPlayed)))
+    .filter((g) => !g.hidden && !g.completed && g.status !== "abandoned" && !!g.lastPlayed && !Number.isNaN(Date.parse(g.lastPlayed)))
     .sort((a, b) => {
       const ta = Date.parse(a.lastPlayed!);
       const tb = Date.parse(b.lastPlayed!);
@@ -18,6 +18,19 @@ export function getContinueGames(games: readonly Game[], limit = 12): Game[] {
       return b.playtimeMin - a.playtimeMin || a.title.localeCompare(b.title, "de");
     })
     .slice(0, limit);
+}
+
+const LEAVING_ORDER: Partial<Record<NonNullable<Game["status"]>, number>> = { playing: 0, paused: 1, wanted: 2 };
+
+/**
+ * Noch offene Spiele, die bald aus dem Game Pass fallen und sonst nirgends vorhanden sind:
+ * angefangene und vorgemerkte zuerst, danach nach Bewertung.
+ */
+export function getLeavingGames(games: readonly Game[]): Game[] {
+  const rank = (g: Game) => LEAVING_ORDER[g.status ?? "open"] ?? (g.playtimeMin > 0 ? 1 : 3);
+  return games
+    .filter((g) => !g.hidden && !g.owned && !g.completed && g.status !== "abandoned" && g.ownerships.some((o) => o.platform === "gamepass" && o.leavingSoon))
+    .sort((a, b) => rank(a) - rank(b) || (b.rating ?? 0) - (a.rating ?? 0) || a.title.localeCompare(b.title, "de"));
 }
 
 /**
@@ -49,7 +62,7 @@ export function getStoryProgressPercent(game: Game): number | null {
 
 /** Eigenes Spiel, das noch vor einem liegt – der wechselnde Abo-Katalog und Abgebrochenes zählen nicht. */
 export function isOpenOwned(g: Game): boolean {
-  return g.owned && !g.completed && g.status !== "completed" && g.status !== "abandoned";
+  return g.owned && !g.hidden && !g.completed && g.status !== "completed" && g.status !== "abandoned";
 }
 
 export interface PlatformStat {
@@ -131,7 +144,8 @@ function toYearMonthKey(year: number, monthIndex0: number): string {
   return `${year}-${String(monthIndex0 + 1).padStart(2, "0")}`;
 }
 
-export function computeLibraryStatistics(games: readonly Game[], now: Date = new Date()): LibraryStatistics {
+export function computeLibraryStatistics(all: readonly Game[], now: Date = new Date()): LibraryStatistics {
+  const games = all.filter((g) => !g.hidden);
   const total = games.length;
   const owned = games.filter((g) => g.owned).length;
   const gamePassOnly = games.filter((g) => !g.owned && g.inGamePass).length;

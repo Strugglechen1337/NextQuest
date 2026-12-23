@@ -46,14 +46,14 @@ export function GoalsSection({
   const [startDate, setStartDate] = useState<string>(() => monthStartEnd().startDate);
   const [deadline, setDeadline] = useState<string>(() => monthStartEnd().deadline);
   const [gameId, setGameId] = useState<number>(() => {
-    const firstOpen = games.find((g) => !g.completed);
+    const firstOpen = games.find((g) => !g.completed && !g.hidden);
     return firstOpen?.id ?? games[0]?.id ?? 0;
   });
   const [baselinePileCount, setBaselinePileCount] = useState<number>(currentPileCount);
   const [title, setTitle] = useState<string>("");
 
   const sortedCandidateGames = useMemo(() => {
-    return [...games].sort((a, b) => {
+    return games.filter((g) => !g.hidden).sort((a, b) => {
       if (a.completed !== b.completed) return a.completed ? 1 : -1;
       return a.title.localeCompare(b.title, "de");
     });

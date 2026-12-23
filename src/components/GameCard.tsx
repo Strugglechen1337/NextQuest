@@ -14,10 +14,13 @@ export function GameCard({
   game,
   onOpen,
   onToggleCompleted,
+  selected,
 }: {
   game: Game;
   onOpen: () => void;
   onToggleCompleted: () => void;
+  /** Gesetzt, solange die Mehrfachauswahl läuft: dann wählt ein Antippen aus, statt das Spiel zu öffnen */
+  selected?: boolean;
 }) {
   const progress = game.ownerships.filter(o => o.progressPct != null).map(o => o.progressPct as number);
   const actionLabel = game.completed
@@ -29,9 +32,10 @@ export function GameCard({
       <button
         type="button"
         onClick={onOpen}
+        aria-pressed={selected}
         className={`block h-full w-full overflow-hidden rounded-xl border border-white/10 bg-white/[0.03] text-left transition hover:-translate-y-0.5 hover:border-violet-400/50 hover:shadow-lg hover:shadow-violet-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/80 ${
           game.completed ? "opacity-60" : ""
-        }`}
+        } ${selected ? "border-violet-400 ring-2 ring-violet-400" : ""}`}
       >
         <div className="relative aspect-[3/4] w-full overflow-hidden bg-white/5">
           <Cover src={game.coverUrl} fallbacks={game.coverFallbacks} title={game.title} className="h-full w-full" />
@@ -68,7 +72,16 @@ export function GameCard({
         </div>
       </button>
 
-      <button
+      {selected !== undefined ? (
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute right-2.5 top-2.5 grid h-7 w-7 place-items-center rounded-full border text-sm font-bold shadow ${
+            selected ? "border-violet-200 bg-violet-500 text-white" : "border-white/60 bg-black/70 text-transparent"
+          }`}
+        >
+          ✓
+        </span>
+      ) : <button
         type="button"
         onClick={onToggleCompleted}
         title={game.completed ? "Als offen markieren" : "Als durchgespielt abhaken"}
@@ -87,7 +100,7 @@ export function GameCard({
         >
           ✓
         </span>
-      </button>
+      </button>}
     </div>
   );
 }

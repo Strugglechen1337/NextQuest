@@ -51,6 +51,8 @@ export interface Game {
   status?: import("./game-status").GameStatus;
   userNote?: string | null;
   userRating?: number | null;
+  /** Vom Nutzer ausgeblendet: nur noch über den Filter „Ausgeblendet“ sichtbar, zählt nirgends mit */
+  hidden?: boolean;
   enrichState: "pending" | "done" | "notfound" | "manual";
   ownerships: Ownership[];
   /** abgeleitet */
@@ -69,5 +71,7 @@ export interface LibraryStats {
   playtimeMin: number;
   gamePassOnly: number;
   pendingEnrich: number;
+  /** In IGDB nicht gefunden – lässt sich von Hand zuordnen */
+  notFound: number;
   germanTexts: number;
 }

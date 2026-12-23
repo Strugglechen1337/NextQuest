@@ -8,6 +8,7 @@ import { A, Field, fmtDate, Guide, Step, type Msg, type StepProps } from "./setu
 import { EpicStep } from "./setup/EpicStep";
 import { GogStep } from "./setup/GogStep";
 import { Notice } from "./ui";
+import { UnmatchedDialog } from "./UnmatchedDialog";
 import { PlayStationStep } from "./setup/PlayStationStep";
 import { Backup } from "./setup/Backup";
 import { Automation } from "./setup/Automation";
@@ -56,7 +57,7 @@ export function Setup() {
       <EpicStep data={data} reload={load} />
       <ComingSoon />
       <Automation />
-      <Backup />
+      <Backup reload={load} />
       <Updates />
       <DemoStep data={data} reload={load} />
 
@@ -91,6 +92,7 @@ function IgdbStep({ data, reload }: StepProps) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
   const [progress, setProgress] = useState<{ done: number; remaining: number } | null>(null);
+  const [matching, setMatching] = useState(false);
 
   const test = async () => {
     setBusy(true);
@@ -185,6 +187,11 @@ function IgdbStep({ data, reload }: StepProps) {
             >
               Nicht gefundene erneut suchen
             </button>
+            {data.stats.notFound > 0 && (
+              <button type="button" className="btn-ghost" disabled={busy} onClick={() => setMatching(true)}>
+                Von Hand zuordnen ({data.stats.notFound})
+              </button>
+            )}
             <button type="button" className="btn-ghost" disabled={busy} onClick={() => enrich("refresh")}>
               Spieldaten aktualisieren
             </button>
@@ -196,9 +203,10 @@ function IgdbStep({ data, reload }: StepProps) {
           Deutsche Beschreibungen laden
         </button>
         <span className="text-sm text-white/55">
-          Deutsche Texte: {data.stats.germanTexts} von {data.games.length} Spielen
+          Deutsche Texte: {data.stats.germanTexts} von {data.stats.total} Spielen
         </span>
       </div>
+      <UnmatchedDialog open={matching} games={data.games} onClose={() => setMatching(false)} onChanged={reload} />
       {progress && (
         <div className="space-y-1">
           <p className="text-sm text-white/65">Läuft auf dem Server – du kannst die Seite schließen.</p>

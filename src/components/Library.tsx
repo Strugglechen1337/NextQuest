@@ -16,15 +16,16 @@ import { formatMinutes } from "@/lib/suggest";
 import { GAME_STATUSES, effectiveStatus, type GameStatus } from "@/lib/game-status";
 import type { Game } from "@/lib/types";
 import { AddGameDialog } from "./AddGameDialog";
-import { ContinueRow } from "./ContinueRow";
+import { ContinueRow, LeavingRow } from "./ContinueRow";
 import { GameCard } from "./GameCard";
 import { GameDetail } from "./GameDetail";
 import { GoalsHomeBanner } from "./GoalsHomeBanner";
 import { SuggestPanel } from "./SuggestPanel";
+import { UnmatchedDialog } from "./UnmatchedDialog";
 import { useDialog } from "./useDialog";
 import { Notice } from "./ui";
 
-type Status = GameStatus | "all";
+type Status = GameStatus | "all" | "hidden";
 type Ownership = "owned" | "all" | "gamepass" | "leaving";
 type Sort = "user-rating" | "playtime" | "popularity" | "rating" | "duration-asc" | "duration-desc" | "recent" | "title";
 type Duration = "any" | "short" | "medium" | "long" | "huge" | "unknown";
@@ -64,7 +65,7 @@ function savedFilters(): Partial<SavedFilters> {
       q: typeof v.q === "string" ? v.q : "",
       platforms: Array.isArray(v.platforms) ? v.platforms.filter((p) => PLATFORM_ORDER.includes(p)) : [],
       genres: Array.isArray(v.genres) ? v.genres.filter((g) => typeof g === "string") : [],
-      status: v.status === "all" || (v.status && Object.hasOwn(GAME_STATUSES, v.status)) ? v.status : "open",
+      status: v.status === "all" || v.status === "hidden" || (v.status && Object.hasOwn(GAME_STATUSES, v.status)) ? v.status : "open",
       ownership: v.ownership && ["owned", "all", "gamepass", "leaving"].includes(v.ownership) ? v.ownership : "owned",
       duration: DURATIONS.some((d) => d.id === v.duration) ? v.duration : "any",
       sort: SORTS.some((s) => s.id === v.sort) ? v.sort : "playtime",
@@ -121,6 +122,11 @@ export function Library() {
   const [sort, setSort] = useState<Sort>("playtime");
   const [limit, setLimit] = useState(PAGE);
   const [restored, setRestored] = useState(false);
+  const [matching, setMatching] = useState(false);
+  /** Mehrfachauswahl; `null` = aus */
+  const [picked, setPicked] = useState<Set<number> | null>(null);
+  const [applying, setApplying] = useState(false);
+  const [applyError, setApplyError] = useState<string | null>(null);
 
   const toggleGenre = useCallback((label: string) => {
     setGenres((prev) => (prev.includes(label) ? prev.filter((x) => x !== label) : [...prev, label]));
@@ -171,7 +177,9 @@ export function Library() {
     try { sessionStorage.setItem(FILTER_KEY, JSON.stringify(filters)); } catch { /* Speicher gesperrt */ }
   }, [restored, q, platforms, genres, status, ownership, duration, onlyDupes, sort]);
 
-  const games = useMemo(() => data?.games ?? [], [data]);
+  const allGames = useMemo(() => data?.games ?? [], [data]);
+  const games = useMemo(() => allGames.filter((g) => !g.hidden), [allGames]);
+  const hiddenCount = allGames.length - games.length;
   const gamePassOn = data?.settings["gamepass.enabled"] === "1";
 
   const activeFilterCount =
@@ -196,11 +204,12 @@ export function Library() {
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const dur = DURATIONS.find((d) => d.id === duration)!;
-    const list = games.filter((g) => {
+    const showHidden = status === "hidden";
+    const list = (showHidden ? allGames.filter((g) => g.hidden) : games).filter((g) => {
       if (needle && !g.title.toLowerCase().includes(needle)) return false;
-      if (status !== "all" && effectiveStatus(g.status, g.completed) !== status) return false;
+      if (status !== "all" && !showHidden && effectiveStatus(g.status, g.completed) !== status) return false;
       if (ownership === "leaving" && !g.ownerships.some(o => o.platform === "gamepass" && o.leavingSoon)) return false;
-      if (ownership === "owned" && !g.owned) return false;
+      if (ownership === "owned" && !showHidden && !g.owned) return false;
       if (ownership === "gamepass" && !g.inGamePass) return false;
       if (onlyDupes && g.copies < 2) return false;
       if (platforms.length && !g.ownerships.some((o) => platforms.includes(o.platform))) return false;
@@ -208,7 +217,7 @@ export function Library() {
       return dur.test(g.ttbNormally);
     });
     return sortGames(list, sort);
-  }, [games, q, status, ownership, onlyDupes, platforms, genres, duration, sort]);
+  }, [allGames, games, q, status, ownership, onlyDupes, platforms, genres, duration, sort]);
 
   const presentPlatforms = useMemo(() => {
     const set = new Set(games.flatMap((g) => g.ownerships.map((o) => o.platform)));
@@ -230,12 +239,36 @@ export function Library() {
     load();
   };
 
-  const selectedGame = games.find((g) => g.id === selected) ?? null;
+  // Nur was die Filter gerade zeigen, wird geändert – nie etwas, das man nicht mehr sieht
+  const chosen = picked ? filtered.filter((g) => picked.has(g.id)) : [];
+  const applyToChosen = async (change: { status?: GameStatus; hidden?: boolean }, text: string) => {
+    if (!chosen.length || applying) return;
+    if (chosen.length >= 20 && !confirm(`${chosen.length} Spiele ${text}?`)) return;
+    setApplying(true);
+    setApplyError(null);
+    try {
+      await api("/api/games", { method: "PATCH", body: { ids: chosen.map((g) => g.id), ...change } });
+      setPicked(new Set());
+      await load();
+    } catch (e) {
+      setApplyError((e as Error).message);
+    } finally {
+      setApplying(false);
+    }
+  };
+  const togglePicked = (id: number) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
+  const selectedGame = allGames.find((g) => g.id === selected) ?? null;
   const stats = data?.stats;
 
   if (error) return <Notice kind="error">Fehler beim Laden: {error}</Notice>;
   if (!data) return <LoadingGrid />;
-  if (games.length === 0) return <Welcome onDemo={async () => (await api("/api/demo", { body: {} }), load())} />;
+  if (allGames.length === 0) return <Welcome onDemo={async () => (await api("/api/demo", { body: {} }), load())} />;
 
   return (
     <div className="min-w-0 max-w-full space-y-[var(--space-section)]">
@@ -264,11 +297,25 @@ export function Library() {
 
       <GoalsHomeBanner
         goalsRaw={data.settings.goals}
-        games={games}
+        games={allGames}
         onOpenGame={(g) => setSelected(g.id)}
       />
 
       <ContinueRow games={games} onOpen={(g) => setSelected(g.id)} />
+
+      {gamePassOn && (
+        <LeavingRow
+          games={games}
+          onOpen={(g) => setSelected(g.id)}
+          onShowAll={() => {
+            resetFilters();
+            setQ("");
+            setStatus("all");
+            setOwnership("leaving");
+            document.getElementById("spieleliste")?.scrollIntoView({ behavior: "smooth" });
+          }}
+        />
+      )}
 
       <SuggestPanel
         games={suggestGames}
@@ -330,6 +377,9 @@ export function Library() {
           <button type="button" className="btn-ghost shrink-0 whitespace-nowrap" onClick={() => setAdding(true)}>
             ＋ Spiel hinzufügen
           </button>
+          <button type="button" className="btn-ghost shrink-0 whitespace-nowrap" aria-pressed={!!picked} onClick={() => setPicked(picked ? null : new Set())}>
+            {picked ? "Auswahl beenden" : "Auswählen"}
+          </button>
 
           <span className="ml-auto text-xs whitespace-nowrap text-white/50">
             {filtered.length} {filtered.length === 1 ? "Spiel" : "Spiele"}
@@ -358,6 +408,7 @@ export function Library() {
           >
             <option value="all">Alle Spiele</option>
             {Object.entries(GAME_STATUSES).map(([id,label]) => <option key={id} value={id}>{label}</option>)}
+            {(hiddenCount > 0 || status === "hidden") && <option value="hidden">Ausgeblendet ({hiddenCount})</option>}
           </select>
           {gamePassOn && (
             <select
@@ -398,6 +449,9 @@ export function Library() {
           </select>
           <button type="button" className="btn-ghost shrink-0" onClick={() => setAdding(true)}>
             ＋ Spiel hinzufügen
+          </button>
+          <button type="button" className="btn-ghost shrink-0" aria-pressed={!!picked} onClick={() => setPicked(picked ? null : new Set())}>
+            {picked ? "Auswahl beenden" : "Auswählen"}
           </button>
         </div>
 
@@ -484,6 +538,12 @@ export function Library() {
         </Notice>
       )}
 
+      {data.igdb && stats!.pendingEnrich === 0 && stats!.notFound > 0 && (
+        <button type="button" className="text-left text-xs text-white/55 underline hover:text-white" onClick={() => setMatching(true)}>
+          {stats!.notFound} {stats!.notFound === 1 ? "Spiel hat" : "Spiele haben"} keine Spieldaten – von Hand zuordnen
+        </button>
+      )}
+
       {genres.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5" aria-label="Aktive Genre-Filter">
           {genres.map((g) => (
@@ -507,12 +567,13 @@ export function Library() {
       {filtered.length === 0 ? (
         <div className="card p-10 text-center text-white/55">Keine Spiele für diese Filter.</div>
       ) : (
-        <section className="game-grid" aria-label="Spieleliste">
+        <section id="spieleliste" className="game-grid scroll-mt-20" aria-label="Spieleliste">
           {filtered.slice(0, limit).map((g) => (
             <GameCard
               key={g.id}
               game={g}
-              onOpen={() => setSelected(g.id)}
+              selected={picked ? picked.has(g.id) : undefined}
+              onOpen={() => (picked ? togglePicked(g.id) : setSelected(g.id))}
               onToggleCompleted={() => toggleCompleted(g)}
             />
           ))}
@@ -525,6 +586,52 @@ export function Library() {
           </button>
         </div>
       )}
+
+      {picked && (
+        <div
+          role="toolbar"
+          aria-label="Ausgewählte Spiele ändern"
+          className="selection-bar sticky z-30 space-y-2 rounded-2xl border border-violet-400/40 bg-[#171a26]/95 p-3 shadow-2xl backdrop-blur"
+        >
+          {applyError && <div role="alert" className="text-sm text-red-300">{applyError}</div>}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold tabular-nums" aria-live="polite">{chosen.length} ausgewählt</span>
+            <button
+              type="button"
+              className="btn-ghost px-3 text-xs"
+              onClick={() => setPicked(chosen.length === filtered.length ? new Set() : new Set(filtered.map((g) => g.id)))}
+            >
+              {chosen.length === filtered.length && chosen.length > 0 ? "Keine" : `Alle ${filtered.length}`}
+            </button>
+            <button type="button" className="btn-primary ml-auto md:order-last" onClick={() => setPicked(null)}>
+              Fertig
+            </button>
+            <select
+              className="input min-w-40 flex-1 md:w-auto md:flex-initial"
+              aria-label="Status für die Auswahl setzen"
+              value=""
+              disabled={!chosen.length || applying}
+              onChange={(e) => {
+                const id = e.target.value as GameStatus;
+                if (id) void applyToChosen({ status: id }, `auf „${GAME_STATUSES[id]}“ setzen`);
+              }}
+            >
+              <option value="">Status setzen…</option>
+              {Object.entries(GAME_STATUSES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+            <button
+              type="button"
+              className="btn-ghost"
+              disabled={!chosen.length || applying}
+              onClick={() => applyToChosen({ hidden: status !== "hidden" }, status === "hidden" ? "wieder anzeigen" : "ausblenden")}
+            >
+              {status === "hidden" ? "Wieder anzeigen" : "Ausblenden"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <UnmatchedDialog open={matching} games={allGames} onClose={() => setMatching(false)} onChanged={load} />
 
       <FilterBottomSheet
         open={filterSheetOpen}
@@ -550,6 +657,7 @@ export function Library() {
         activeFilterCount={activeFilterCount}
         onReset={resetFilters}
         resultCount={filtered.length}
+        hiddenCount={hiddenCount}
       />
 
       <GameDetail
@@ -588,6 +696,7 @@ function FilterBottomSheet({
   activeFilterCount,
   onReset,
   resultCount,
+  hiddenCount,
 }: {
   open: boolean;
   onClose: () => void;
@@ -612,6 +721,7 @@ function FilterBottomSheet({
   activeFilterCount: number;
   onReset: () => void;
   resultCount: number;
+  hiddenCount: number;
 }) {
   const ref = useDialog(open, onClose);
 
@@ -669,6 +779,7 @@ function FilterBottomSheet({
               <select className="input" value={status} onChange={(e) => setStatus(e.target.value as Status)}>
                 <option value="all">Alle Spiele</option>
             {Object.entries(GAME_STATUSES).map(([id,label]) => <option key={id} value={id}>{label}</option>)}
+                {(hiddenCount > 0 || status === "hidden") && <option value="hidden">Ausgeblendet ({hiddenCount})</option>}
               </select>
             </label>
 
