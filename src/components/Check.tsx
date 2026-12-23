@@ -32,21 +32,24 @@ export function Check({ initialQuery }: { initialQuery: string }) {
       <button className="min-h-12 rounded-xl bg-violet-500 px-6 font-bold text-white hover:bg-violet-400">Prüfen</button>
     </form>
     <div aria-live="polite">{loading ? <p>Wird geprüft …</p> : result && <div className="min-w-0 space-y-4 rounded-2xl border border-white/10 bg-white/5 p-5 sm:p-7">
-      {result.error ? <p>{result.error}</p> : <><p className="text-sm text-white/60">Ergebnis für {result.query}</p><h2 className="mt-2 text-2xl font-bold">{owned.length ? "✅ Hast du schon" : inPass ? "🎮 Im Game Pass enthalten" : "❌ Nicht in deiner Sammlung"}</h2>
+      {result.error ? <p>{result.error}</p> : <><p className="text-sm text-white/60">Ergebnis für {result.query}</p><h2 className="mt-2 text-2xl font-bold">{owned.length ? "✅ Hast du schon" : inPass ? "🎮 Im Game Pass enthalten" : result.similar.length ? "🔎 Nicht genau gefunden" : "❌ Nicht in deiner Sammlung"}</h2>
       {result.unresolved && !result.exact.length && <p className="mt-3 text-white/70">Der Store ist nicht erreichbar oder liefert keinen Titel. Bitte suche mit dem Spielnamen erneut.</p>}
       {owned.length > 0 && <p className="mt-3 text-lg">Auf {[...new Set(owned.map(o => `${PLATFORMS[o.platform].label}${o.playtimeMin ? ` (${Math.round(o.playtimeMin / 60 * 10) / 10} Std)` : ""}`))].join(" und ")}{inPass ? " · Auch im Game Pass" : ""}</p>}
       {result.exact.length > 0 && <GameList games={result.exact} onOpen={setSelected} />}
-      {result.similar.length > 0 && <div className="mt-6"><h3 className="font-semibold">Meintest du …?</h3><GameList games={result.similar} onOpen={setSelected} /></div>}</>}
+      {result.similar.length > 0 && <div className="mt-6"><h3 className="font-semibold">{result.exact.length ? "Ähnliche Titel" : "Meintest du …?"}</h3><GameList games={result.similar} onOpen={setSelected} /></div>}</>}
     </div>}</div>
     <GameDetail key={selected ?? 0} game={selectedGame} igdb={!!result?.igdb} onClose={() => setSelected(null)} onChanged={reload} />
   </section>;
 }
 
 function GameList({ games, onOpen }: { games: Game[]; onOpen: (id: number) => void }) {
-  return <ul className="mt-3 space-y-2">{games.map(g => <li key={g.id}>
+  const [all, setAll] = useState(false);
+  const shown = all ? games : games.slice(0, 8);
+  return <><ul className="mt-3 space-y-2">{shown.map(g => <li key={g.id}>
     <button type="button" onClick={() => onOpen(g.id)} className="flex min-h-12 w-full items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-4 py-2.5 text-left transition hover:border-violet-400/60 hover:bg-white/10">
       <span className="min-w-0 flex-1"><span className="block font-semibold">{g.title}</span><span className="block text-sm text-white/60">{[...new Set(g.ownerships.map(o => PLATFORMS[o.platform].label))].join(", ")}</span></span>
       <span aria-hidden="true" className="text-xl text-white/45">›</span>
     </button>
-  </li>)}</ul>;
+  </li>)}</ul>
+  {shown.length < games.length && <button type="button" className="btn-ghost mt-3 w-full" onClick={() => setAll(true)}>Alle {games.length} anzeigen</button>}</>;
 }

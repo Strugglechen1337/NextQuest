@@ -3,7 +3,7 @@ import { handle } from "@/lib/api";
 import { parseStoreInput, matchGames } from "@/lib/check";
 import { findIgdbIdentity } from "@/lib/check-igdb";
 import { igdbConfigured } from "@/lib/igdb";
-import { listGames, normalizeTitle } from "@/lib/library";
+import { listGames, listGamesSlim, normalizeTitle } from "@/lib/library";
 
 export async function GET(req: NextRequest) {
   const q = (req.nextUrl.searchParams.get("q") ?? "").trim().slice(0, 1000);
@@ -33,6 +33,7 @@ export async function GET(req: NextRequest) {
     const games = listGames();
     const preliminary = matchGames(games, input, normalizeTitle);
     const igdbId = preliminary.exact.length ? null : await findIgdbIdentity(input.title);
-    return { query: input.title, igdb: igdbConfigured(), unresolved: !!input.kind && (input.title === input.id || input.title === input.id?.replace(/^concept:/, "")), ...matchGames(games, input, normalizeTitle, igdbId) };
+    const { exact, similar } = matchGames(games, input, normalizeTitle, igdbId);
+    return { query: input.title, igdb: igdbConfigured(), unresolved: !!input.kind && (input.title === input.id || input.title === input.id?.replace(/^concept:/, "")), exact: listGamesSlim(exact), similar: listGamesSlim(similar) };
   });
 }

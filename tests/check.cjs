@@ -21,3 +21,27 @@ test("gleicht IDs, römische Zahlen und ähnliche Titel ab", () => {
   assert.equal(matchGames(games, { title: "620", platform: "steam", id: "620" }, norm).exact.length, 1);
   assert.equal(matchGames(games, { title: "unrelated" }, norm, 42).exact.length, 2);
 });
+test("findet Titel auch ohne den genauen Anfang", () => {
+  const titles = ["Chrono Trigger", "The Witcher 3: Wild Hunt", "Assassin's Creed", "Assassin's Creed Mirage", "Grand Theft Auto V", "Final Fantasy", "Final Fantasy VII Remake", "Marvel's Spider-Man 2", "Portal", "Portal 2", "Halo", "Call of Duty", "Code Vein"];
+  const games = titles.map((t, i) => ({ ...game(t, "steam", String(i)), igdbId: i + 1 }));
+  const { normalizeTitle } = require("../src/lib/normalize-title.ts");
+  const search = (q) => { const r = matchGames(games, parseStoreInput(q), normalizeTitle); return { exact: r.exact.map(g => g.title), similar: r.similar.map(g => g.title) }; };
+  for (const q of ["Chrono", "Trigger", "Chron", "Chrono Triger", "Chrnoo Trigger", "Chrono Trigger Limited Edition"]) assert.deepEqual(search(q), { exact: [], similar: ["Chrono Trigger"] }, q);
+  assert.deepEqual(search("chronotrigger").exact, ["Chrono Trigger"]);
+  assert.deepEqual(search("Witcher 3").similar, ["The Witcher 3: Wild Hunt"]);
+  assert.deepEqual(search("Assassins Creed"), { exact: ["Assassin's Creed"], similar: ["Assassin's Creed Mirage"] });
+  assert.deepEqual(search("Spiderman").similar, ["Marvel's Spider-Man 2"]);
+  for (const q of ["GTA 5", "GTA5", "gta"]) assert.deepEqual(search(q).similar, ["Grand Theft Auto V"], q);
+  assert.deepEqual(search("FF7").similar, ["Final Fantasy VII Remake"]);
+  assert.equal(search("CoD").similar[0], "Call of Duty");
+});
+test("unterstellt keine falschen Zahlen und keine Tippfehler neben echten Treffern", () => {
+  const games = ["Portal", "Portal 2", "Halo", "Doom", "Room"].map((t, i) => ({ ...game(t, "steam", String(i)), igdbId: i + 1 }));
+  const titles = (q) => matchGames(games, parseStoreInput(q), norm).similar.map(g => g.title);
+  assert.deepEqual(titles("Portal 3"), []);
+  assert.deepEqual(titles("Halo 2"), []);
+  assert.deepEqual(titles("Doom"), []);
+  assert.deepEqual(titles("Stardew Valley"), []);
+  // Store-Link, dessen Titel nicht ermittelt werden konnte
+  assert.deepEqual(titles("https://store.steampowered.com/app/22222"), []);
+});
