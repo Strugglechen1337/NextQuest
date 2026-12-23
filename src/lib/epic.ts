@@ -272,7 +272,7 @@ function extractCover(item: EpicCatalogItem): string | null {
   return images[0]?.url ?? null;
 }
 
-async function fetchLibraryRecords(token?: string): Promise<EpicLibraryRecord[]> {
+async function fetchLibraryRecords(token?: string): Promise<{ records: EpicLibraryRecord[]; complete: boolean }> {
   const all: EpicLibraryRecord[] = [];
   let cursor: string | null | undefined = null;
   const seenCursors = new Set<string>();
@@ -285,12 +285,12 @@ async function fetchLibraryRecords(token?: string): Promise<EpicLibraryRecord[]>
       all.push(...data.records);
     }
     const next = data.responseMetadata?.nextCursor;
-    if (!next || seenCursors.has(next)) break;
+    if (!next || seenCursors.has(next)) return { records: all, complete: true };
     seenCursors.add(next);
     cursor = next;
   }
 
-  return all;
+  return { records: all, complete: false };
 }
 
 async function fetchCatalogBulk(
@@ -327,8 +327,9 @@ export interface EpicGameEntry {
   coverUrl: string | null;
 }
 
-async function fetchEpicGames(token?: string): Promise<EpicGameEntry[]> {
-  const records = await fetchLibraryRecords(token);
+/** `unresolved`: Einträge der Bibliothek, deren Katalogdaten gerade fehlen – sie gelten weiter als vorhanden. */
+async function fetchEpicGames(token?: string): Promise<{ games: EpicGameEntry[]; unresolved: string[]; complete: boolean }> {
+  const { records, complete } = await fetchLibraryRecords(token);
   const eligibleRecords = records.filter(
     (r) =>
       r.namespace &&
@@ -355,14 +356,16 @@ async function fetchEpicGames(token?: string): Promise<EpicGameEntry[]> {
   }
 
   const gamesById = new Map<string, EpicGameEntry>();
+  const unresolved: string[] = [];
   for (const r of eligibleRecords) {
     const fromCatalog = catalogByNs.get(r.namespace)?.get(r.catalogItemId);
     const item: EpicCatalogItem | undefined = fromCatalog
       ? { ...r.metadata, ...fromCatalog }
       : r.metadata;
+    const externalId = `${r.namespace}:${r.catalogItemId}`;
+    if (!fromCatalog && needLookupByNs.get(r.namespace)?.has(r.catalogItemId)) unresolved.push(externalId);
     if (!isEligibleGame(r, item) || !item?.title) continue;
 
-    const externalId = `${r.namespace}:${r.catalogItemId}`;
     if (!gamesById.has(externalId)) {
       gamesById.set(externalId, {
         externalId,
@@ -372,7 +375,7 @@ async function fetchEpicGames(token?: string): Promise<EpicGameEntry[]> {
     }
   }
 
-  return [...gamesById.values()];
+  return { games: [...gamesById.values()], unresolved, complete };
 }
 
 export interface EpicTestResult {
@@ -386,7 +389,7 @@ export async function testEpic(codeInput: string): Promise<EpicTestResult> {
   const tokenData = await exchangeCode(code);
   saveTokens(tokenData);
 
-  const records = await fetchLibraryRecords(tokenData.access_token);
+  const { records } = await fetchLibraryRecords(tokenData.access_token);
   const approxCount = records.filter(
     (r) =>
       r.namespace &&
@@ -406,7 +409,9 @@ export async function syncEpic() {
   if (!getSetting("epic.refreshToken") && !getSetting("epic.accessToken")) {
     throw new Error("Epic Games ist noch nicht eingerichtet.");
   }
-  const games = await fetchEpicGames();
+  const { games, unresolved, complete } = await fetchEpicGames();
+  if (games.length === 0)
+    throw new Error("Epic Games liefert keine Spiele. Vorhandene Einträge bleiben erhalten; bitte später erneut versuchen.");
   tx(() => {
     for (const g of games) {
       upsertOwnership({
@@ -416,7 +421,7 @@ export async function syncEpic() {
         coverUrl: g.coverUrl,
       });
     }
-    pruneOwnerships("epic", new Set(games.map((g) => g.externalId)));
+    if (complete) pruneOwnerships("epic", new Set([...games.map((g) => g.externalId), ...unresolved]));
   });
   setSetting("epic.lastSync", new Date().toISOString());
   return { count: games.length };

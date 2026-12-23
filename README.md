@@ -58,7 +58,7 @@ Wer auf PC und Konsole spielt, verteilt seine Sammlung schnell auf ein halbes Du
 - 🧭 **Genres, Spielweise & starke Filter:** Filtere und kombiniere nach Plattform, Genre (Rollenspiel, Open World, Roguelike, Puzzle …), Spielweise (**Einzelspieler**, **Koop** vs. **Mehrspieler/Wettkampf**), Spieldauer und Game-Pass-Status (inkl. *„Verlässt Game Pass bald“*). Sortiere nach eigener Bewertung, Spielzeit, Beliebtheit, IGDB-Wertung, Kürze oder letztem Spieltag.
 - 📊 **Statistik, Ziele & Jahresrückblick zum Teilen:** Behalte Gesamtspielzeit, Plattform- und Genre-Verteilung sowie deinen *Pile of Shame* (inkl. geschätzter Restspielzeit) im Blick. Setze dir Monats-, Jahres- oder Spielziele mit Fortschrittsbalken und erlebe deinen persönlichen **Jahresrückblick (Wrapped)** – inklusive generiertem Bild zum Teilen per WhatsApp oder Story.
 - 🇩🇪 **Deutsche Beschreibungen & IGDB-Metadaten:** Lädt automatisch Cover, Spieldauer (*Zügig / Normal / 100 %*), Bewertungen und Beliebtheit über IGDB sowie deutschsprachige Spielbeschreibungen.
-- 🌙 **Nächtlicher Abgleich & automatische Sicherung:** Synchronisiert deine Plattformen auf Wunsch jede Nacht von allein, legt vorab automatische SQLite-Backups an und informiert dich optional per Telegram, falls ein Abgleich Aufmerksamkeit braucht.
+- 🌙 **Nächtlicher Abgleich & automatische Sicherung:** Synchronisiert deine Plattformen auf Wunsch jede Nacht von allein, legt vorab automatische SQLite-Backups an und informiert dich optional per Telegram, falls ein Abgleich Aufmerksamkeit braucht. Eigene Angaben (Status, Notiz, Bewertung) bleiben erhalten, auch wenn ein Spiel den Game Pass verlässt.
 - 📱 **Handy & PC (PWA):** Passt sich vom großen Desktop-Monitor über das Steam Deck bis zum Smartphone jedem Bildschirm an und lässt sich als Web-App (PWA) direkt auf dem Homescreen installieren.
 - 🧙 **Einrichtungsassistent & Demo-Daten:** Alle Zugangsdaten werden Schritt für Schritt direkt in der App eingerichtet und sofort getestet. Zum unverbindlichen Ausprobieren lassen sich jederzeit 25 Beispielspiele laden und rückstandslos wieder entfernen.
 
@@ -85,7 +85,7 @@ Wähle die Betriebsart, die am besten zu deinem Setup passt:
 
 | Variante | Ideal für | Aufwand | Status |
 |---|---|---|---|
-| **1. Windows-App** | Einsteiger & Desktop-PCs (inkl. Handy-Zugriff per QR-Code) | Setup starten, fertig | ✅ [Download v0.1.0](https://github.com/Strugglechen1337/NextQuest/releases/latest) |
+| **1. Windows-App** | Einsteiger & Desktop-PCs (inkl. Handy-Zugriff per QR-Code) | Setup starten, fertig | ✅ [Download](https://github.com/Strugglechen1337/NextQuest/releases/latest) |
 | **2. Docker** | NAS (Synology, Unraid), Raspberry Pi, Heimserver (`amd64` & `arm64`) | **3 Befehle** ohne Klonen/Bauen | ✅ Bereit (`ghcr.io`) |
 | **3. Linux nativ** | Eigener Linux-Server / LXC / VM mit `systemd` & Node 22 | Skript- & Service-Setup | ✅ Bereit ([`deploy/README.md`](deploy/README.md)) |
 
@@ -98,7 +98,7 @@ Beim ersten Start kann der Datenordner gewählt werden; standardmäßig liegt er
 
 Im Infobereich „Auf dem Handy öffnen“ wählen und den QR-Code mit einem Handy im selben WLAN scannen. Dort stehen auch Adresse und Passwort; der Benutzername ist beliebig. Im Handy-Browser kann NextQuest zum Startbildschirm hinzugefügt werden. Die Verbindung im Heimnetz ist nicht verschlüsselt.
 
-Updates werden über GitHub Releases angeboten und vor der Installation wird eine Sicherung erstellt. Die Deinstallation entfernt die Anwendung, behält aber den Datenordner; diesen bei Bedarf selbst löschen.
+Neue Versionen lädt die App über GitHub Releases und fragt vor der Installation nach; davor wird eine Sicherung erstellt. „Später“ lässt sich im Infobereich nachholen. Die Deinstallation entfernt die Anwendung, behält aber den Datenordner; diesen bei Bedarf selbst löschen.
 
 ## Docker
 
@@ -113,7 +113,7 @@ docker compose up -d
 Danach im Browser `http://<server-ip>:3000` öffnen und unter **Einrichtung** die gewünschten Plattformen verbinden.
 
 - **Datenordner (`/data`):** Alle Daten (SQLite-Datenbank `nextquest.db`, Plattform-Zugangsdaten, Einstellungen und Backups) liegen im Container unter `/data` – in [`docker-compose.yml`](docker-compose.yml) als Volume `nextquest-data:/data` eingebunden – und bleiben bei Updates erhalten.
-- **Passwort (`APP_PASSWORD`):** Optionaler Zugriffsschutz fürs Heimnetz per Umgebungsvariable `APP_PASSWORD` (z. B. über eine `.env`-Datei neben `docker-compose.yml`, siehe [`.env.example`](.env.example); Port über `NEXTQUEST_PORT`, Zeitzone `TZ=Europe/Berlin`). Der Browser fragt dann nach dem Passwort (Benutzername beliebig). `GET /api/health` bleibt für den Container-Healthcheck frei.
+- **Passwort (`APP_PASSWORD`):** Optionaler Zugriffsschutz fürs Heimnetz per Umgebungsvariable `APP_PASSWORD` (z. B. über eine `.env`-Datei neben `docker-compose.yml`, siehe [`.env.example`](.env.example); Port über `NEXTQUEST_PORT`, Zeitzone `TZ=Europe/Berlin`). Der Browser fragt dann nach dem Passwort (Benutzername beliebig). `GET /api/health` bleibt für den Container-Healthcheck frei. Änderungen durch fremde Websites lehnt NextQuest auch ohne Passwort ab; hinter einem eigenen Reverse-Proxy muss dafür der `Host`- oder `X-Forwarded-Host`-Header durchgereicht werden.
 - **Updates:** Neues Image laden und Container neu starten:
   ```bash
   docker compose pull && docker compose up -d

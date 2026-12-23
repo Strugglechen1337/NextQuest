@@ -47,4 +47,4 @@ In [`docker-compose.yml`](../docker-compose.yml) ist ein optionaler `watchtower`
 ## 4. Nützliche Endpunkte
 
 - `GET /api/health` → `{"ok":true}`, sobald App und SQLite-Datenbank bereit sind (auch bei gesetztem `APP_PASSWORD` ohne Anmeldung erreichbar, wird vom Docker-`HEALTHCHECK` genutzt).
-- `GET /api/version` → `{"version":"0.1.0","commit":"abc1234","builtAt":"…"}` – laufende Version und Commit-Stand des Images. Ist `APP_PASSWORD` gesetzt, ist Basic-Auth nötig (`curl -u x:<passwort> …`).
+- `GET /api/version` → `{"version":"0.2.0","commit":"abc1234","builtAt":"…"}` – laufende Version und Commit-Stand des Images. Ist `APP_PASSWORD` gesetzt, ist Basic-Auth nötig (`curl -u x:<passwort> …`).

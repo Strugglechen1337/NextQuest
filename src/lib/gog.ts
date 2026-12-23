@@ -197,20 +197,20 @@ export async function testGog(codeInput: string): Promise<GogTestResult> {
   };
 }
 
-async function fetchAllGogGames(): Promise<GogProduct[]> {
+async function fetchAllGogGames(): Promise<{ games: GogProduct[]; complete: boolean }> {
   const first = await gogGet<GogFilteredResponse>(
     "https://embed.gog.com/account/getFilteredProducts?mediaType=1&page=1",
   );
-  const all: GogProduct[] = [...(first.products ?? [])];
+  if (!Array.isArray(first.products)) throw new Error("GOG liefert keine gültige Spieleliste. Bitte später erneut versuchen.");
+  const all: GogProduct[] = [...first.products];
   const totalPages = Math.min(first.totalPages ?? 1, 100);
 
   for (let page = 2; page <= totalPages; page++) {
     const next = await gogGet<GogFilteredResponse>(
       `https://embed.gog.com/account/getFilteredProducts?mediaType=1&page=${page}`,
     );
-    if (next.products?.length) {
-      all.push(...next.products);
-    }
+    if (!Array.isArray(next.products)) throw new Error("GOG liefert eine unvollständige Spieleliste. Bitte später erneut versuchen.");
+    all.push(...next.products);
   }
 
   const byId = new Map<number, GogProduct>();
@@ -219,14 +219,17 @@ async function fetchAllGogGames(): Promise<GogProduct[]> {
       byId.set(p.id, p);
     }
   }
-  return [...byId.values()];
+  const complete = (first.totalPages ?? 1) <= totalPages && all.length >= (first.totalProducts ?? 0);
+  return { games: [...byId.values()], complete };
 }
 
 export async function syncGog() {
   if (!getSetting("gog.refreshToken") && !getSetting("gog.accessToken")) {
     throw new Error("GOG ist noch nicht eingerichtet.");
   }
-  const games = await fetchAllGogGames();
+  const { games, complete } = await fetchAllGogGames();
+  if (games.length === 0)
+    throw new Error("GOG liefert keine Spiele. Vorhandene Einträge bleiben erhalten; bitte später erneut versuchen.");
   tx(() => {
     for (const g of games) {
       upsertOwnership({
@@ -236,7 +239,8 @@ export async function syncGog() {
         coverUrl: gogCover(g.image),
       });
     }
-    pruneOwnerships("gog", new Set(games.map((g) => String(g.id))));
+    // Nur bei vollständiger Liste entfernen, sonst gingen vorhandene Spiele verloren
+    if (complete) pruneOwnerships("gog", new Set(games.map((g) => String(g.id))));
   });
   setSetting("gog.lastSync", new Date().toISOString());
   return { count: games.length };

@@ -17,7 +17,13 @@ env:
   IMAGE_NAME: ghcr.io/strugglechen1337/nextquest
 
 jobs:
+  test:
+    uses: ./.github/workflows/tests.yml
+    permissions:
+      contents: read
+
   docker:
+    needs: test
     name: Build & Push Multi-Arch Image
     runs-on: ubuntu-latest
     steps:

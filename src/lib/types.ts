@@ -14,6 +14,8 @@ export interface Ownership {
   achievementsTotal?: number | null;
   progressPct?: number | null;
   leavingSoon?: boolean;
+  /** Nicht mehr im Abo-Katalog – bleibt nur wegen eigener Einträge (Status, Notiz, Bewertung) sichtbar. */
+  former?: boolean;
 }
 
 export type SessionPreference = "short" | "medium" | "long";

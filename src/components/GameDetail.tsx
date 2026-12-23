@@ -106,7 +106,7 @@ export function GameDetail({
               label="Beliebtheit"
               value={game.ratingCount ? `${game.ratingCount.toLocaleString("de-DE")} Stimmen` : "–"}
             />
-            <Stat label="Exemplare" value={game.copies ? `${game.copies}×` : "Game Pass"} />
+            <Stat label="Exemplare" value={game.copies ? `${game.copies}×` : game.inGamePass ? "Game Pass" : "–"} />
           </div>
 
           {game.ownerships.some(o => o.platform === "gamepass" && o.leavingSoon) && <div className="rounded-lg bg-amber-400/15 p-2 text-sm text-amber-200">Verlässt Game Pass bald</div>}
@@ -164,7 +164,7 @@ export function GameDetail({
                     {o.title}
                   </span>
                   <span className="text-white/55">
-                    {PLATFORMS[o.platform]?.subscription ? "Abo" : formatMinutes(o.playtimeMin)}
+                    {PLATFORMS[o.platform]?.subscription ? (o.former ? "nicht mehr im Abo" : "Abo") : formatMinutes(o.playtimeMin)}
                   </span>
                   {o.progressPct != null && <div className="w-full space-y-1 text-xs text-emerald-300"><div>Erfolge: ca. {Math.round(o.progressPct)} % geschafft{o.achievementsTotal != null ? ` (${o.achievementsEarned}/${o.achievementsTotal})` : ""}</div><progress className="h-1.5 w-full accent-emerald-400" value={o.progressPct} max={100} aria-label={`Erfolgsfortschritt ${PLATFORMS[o.platform]?.label}`} /></div>}
                   {process.env.NEXT_PUBLIC_DEMO !== "1" && game.ownerships.length > 1 && (

@@ -17,6 +17,35 @@ function maintenanceActive(): boolean {
 }
 
 /**
+ * Kommt eine schreibende Anfrage von einer fremden Website? Ohne diese Prüfung könnte jede im selben
+ * Browser geöffnete Seite Daten ändern oder löschen. Programme ohne Browser senden keinen Origin.
+ * Sec-Fetch-Site gibt es nur bei HTTPS und localhost, im Heimnetz (HTTP) zählt der Vergleich Origin ↔ Host.
+ */
+function foreignOrigin(request: NextRequest): boolean {
+  const site = request.headers.get("sec-fetch-site");
+  if (site) return site !== "same-origin" && site !== "none";
+  const origin = request.headers.get("origin");
+  if (!origin) return false;
+  try {
+    const from = new URL(origin);
+    return ![request.headers.get("host"), request.headers.get("x-forwarded-host")?.split(",")[0].trim()]
+      .some((host) => host && new URL(`${from.protocol}//${host}`).host === from.host);
+  } catch {
+    return true; // z. B. „null“
+  }
+}
+
+function passwordFrom(header: string): string | null {
+  try {
+    const decoded = atob(header.slice(6));
+    return decoded.slice(decoded.indexOf(":") + 1);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 0. Schreibende API-Anfragen fremder Websites werden abgelehnt.
  * 1. Während eines Server-Updates werden alle schreibenden API-Anfragen abgelehnt,
  *    damit bei einem Rollback keine Änderungen verloren gehen. Lesende Anfragen bleiben möglich.
  * 2. Optionaler Zugriffsschutz fürs Heimnetz: Ist APP_PASSWORD gesetzt,
@@ -24,7 +53,11 @@ function maintenanceActive(): boolean {
  */
 export function proxy(request: NextRequest) {
   const isWrite = !["GET", "HEAD", "OPTIONS"].includes(request.method);
-  if (isWrite && request.nextUrl.pathname.startsWith("/api/") && maintenanceActive()) {
+  const isApi = request.nextUrl.pathname.startsWith("/api/");
+  if (isWrite && isApi && foreignOrigin(request)) {
+    return NextResponse.json({ error: "Anfrage von einer fremden Website abgelehnt." }, { status: 403 });
+  }
+  if (isWrite && isApi && maintenanceActive()) {
     return NextResponse.json({ error: MAINTENANCE_MESSAGE }, { status: 503, headers: { "Retry-After": "120" } });
   }
 
@@ -33,9 +66,7 @@ export function proxy(request: NextRequest) {
 
   const header = request.headers.get("authorization");
   if (header?.startsWith("Basic ")) {
-    const decoded = atob(header.slice(6));
-    const given = decoded.slice(decoded.indexOf(":") + 1);
-    if (given === password) return NextResponse.next();
+    if (passwordFrom(header) === password) return NextResponse.next();
   }
   return new NextResponse("Anmeldung erforderlich", {
     status: 401,

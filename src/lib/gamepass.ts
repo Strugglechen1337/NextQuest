@@ -70,8 +70,14 @@ export async function syncGamePass() {
   const market = getSetting("gamepass.market") ?? "DE";
   const catalogs = gamePassCatalogs();
   const ids = new Set<string>();
-  for (const c of catalogs) for (const id of await catalogIds(c, market)) ids.add(id);
+  for (const c of catalogs) {
+    const list = await catalogIds(c, market);
+    if (!list.length) throw new Error("Der Game-Pass-Katalog ist gerade leer. Vorhandene Einträge bleiben erhalten; bitte später erneut versuchen.");
+    for (const id of list) ids.add(id);
+  }
   const products = await productDetails([...ids], market);
+  if (ids.size && !products.length)
+    throw new Error("Der Microsoft Store liefert gerade keine Spieldaten. Vorhandene Einträge bleiben erhalten; bitte später erneut versuchen.");
   const leaving = await fetchLeavingSoon(catalogs, market);
   tx(() => {
     for (const p of products) {
@@ -85,7 +91,8 @@ export async function syncGamePass() {
         coverUrl: poster(p),
       });
     }
-    pruneOwnerships("gamepass", new Set(products.map((p) => p.ProductId)));
+    // Auch Katalog-IDs ohne Store-Details gelten als vorhanden
+    pruneOwnerships("gamepass", new Set([...ids, ...products.map((p) => p.ProductId)]));
   });
   setSetting("gamepass.lastSync", new Date().toISOString());
   return { count: products.length };

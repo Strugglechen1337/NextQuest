@@ -53,6 +53,7 @@ interface OwnershipRow {
   achievements_total: number | null;
   progress_pct: number | null;
   leaving_soon: number | null;
+  left_at: string | null;
 }
 
 function descriptionSource(state: string | null): Game["summaryDeSource"] {
@@ -151,12 +152,13 @@ export function listGames(): Game[] {
         achievementsEarned: o.achievements_earned,
         achievementsTotal: o.achievements_total,
         progressPct: o.progress_pct,
-        leavingSoon: o.platform === "gamepass" && !!o.leaving_soon,
+        leavingSoon: o.platform === "gamepass" && !!o.leaving_soon && !o.left_at,
+        former: !!o.left_at,
       })),
       playtimeMin: os.reduce((s, o) => s + o.playtime_min, 0),
       lastPlayed: lastPlayed ?? null,
       copies: ownedRows.length,
-      inGamePass: os.some((o) => o.platform === "gamepass"),
+      inGamePass: os.some((o) => o.platform === "gamepass" && !o.left_at),
       owned: ownedRows.length > 0,
     });
   }
@@ -236,7 +238,7 @@ export function upsertOwnership(input: OwnershipInput): number {
     snapshotPlaytime(existing.game_id, input.platform);
     d.prepare(
       `UPDATE ownerships SET title = ?, playtime_min = MAX(playtime_min, ?), last_played = COALESCE(?, last_played), first_played = COALESCE(?, first_played),
-       cover_url = COALESCE(?, cover_url) WHERE id = ?`,
+       cover_url = COALESCE(?, cover_url), left_at = NULL WHERE id = ?`,
     ).run(
       input.title,
       input.playtimeMin ?? 0,
@@ -393,28 +395,54 @@ export function splitOwnership(ownershipId: number): number {
 }
 
 export function deleteOwnership(ownershipId: number) {
-  db().prepare("DELETE FROM ownerships WHERE id = ?").run(ownershipId);
-  removeOrphans();
+  deleteWithGames("id = ?", ownershipId);
 }
 
+/** Ausdrückliches Entfernen durch den Nutzer: Besitz-Einträge samt dadurch verwaister Spiele löschen. */
+function deleteWithGames(where: string, value: number | string) {
+  const d = db();
+  const rows = d.prepare(`SELECT DISTINCT game_id FROM ownerships WHERE ${where}`).all(value) as { game_id: number }[];
+  d.prepare(`DELETE FROM ownerships WHERE ${where}`).run(value);
+  const del = d.prepare("DELETE FROM games WHERE id = ? AND NOT EXISTS (SELECT 1 FROM ownerships WHERE game_id = games.id)");
+  for (const r of rows) del.run(r.game_id);
+}
+
+/** Vom Nutzer selbst gepflegte Angaben, die kein Abgleich löschen darf. */
+const HAS_USER_DATA = `(games.completed = 1 OR COALESCE(games.status, 'open') != 'open' OR COALESCE(games.user_note, '') != ''
+  OR games.user_rating IS NOT NULL OR games.completed_on IS NOT NULL OR games.session_pref IS NOT NULL
+  OR EXISTS (SELECT 1 FROM suggestion_feedback f WHERE f.game_id = games.id))`;
+
+/**
+ * Räumt Spiele ohne Besitz-Eintrag auf. Spiele mit eigenen Angaben bleiben (unsichtbar) gespeichert:
+ * Taucht der Titel wieder auf, sind Status, Notiz und Bewertung wieder da.
+ */
 export function removeOrphans() {
-  db().prepare("DELETE FROM games WHERE id NOT IN (SELECT DISTINCT game_id FROM ownerships)").run();
+  db().prepare(`DELETE FROM games WHERE id NOT IN (SELECT game_id FROM ownerships) AND NOT ${HAS_USER_DATA}`).run();
 }
 
-/** Entfernt Einträge einer Plattform, die beim letzten Sync nicht mehr dabei waren. */
+/**
+ * Entfernt Einträge einer Plattform, die beim letzten Sync nicht mehr dabei waren.
+ * Verlässt ein Spiel mit eigenen Angaben ein Abo und gibt es sonst kein Exemplar, bleibt es als „ehemals“ sichtbar.
+ */
 export function pruneOwnerships(platform: PlatformId, keepExternalIds: Set<string>) {
   const d = db();
   const rows = d
     .prepare("SELECT id, external_id FROM ownerships WHERE platform = ? AND source = 'sync'")
     .all(platform) as unknown as { id: number; external_id: string }[];
   const del = d.prepare("DELETE FROM ownerships WHERE id = ?");
-  for (const r of rows) if (!keepExternalIds.has(r.external_id)) del.run(r.id);
+  const markFormer = d.prepare(`UPDATE ownerships SET left_at = COALESCE(left_at, datetime('now')), leaving_soon = 0 WHERE id = ?
+    AND NOT EXISTS (SELECT 1 FROM ownerships o WHERE o.game_id = ownerships.game_id AND o.id != ownerships.id AND o.left_at IS NULL)
+    AND EXISTS (SELECT 1 FROM games WHERE games.id = ownerships.game_id AND ${HAS_USER_DATA})`);
+  for (const r of rows) {
+    if (keepExternalIds.has(r.external_id)) continue;
+    if (PLATFORMS[platform]?.subscription && Number(markFormer.run(r.id).changes) > 0) continue;
+    del.run(r.id);
+  }
   removeOrphans();
 }
 
 export function deleteBySource(source: Ownership["source"]) {
-  db().prepare("DELETE FROM ownerships WHERE source = ?").run(source);
-  removeOrphans();
+  deleteWithGames("source = ?", source);
 }
 
 export function deletePlatform(platform: PlatformId) {

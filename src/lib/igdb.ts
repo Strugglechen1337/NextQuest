@@ -241,8 +241,9 @@ export async function enrichBatch(limit = 40) {
   return { processed: pending.length, matched: metas.size, remaining: left.n };
 }
 
+/** Von Hand abgetrennte Spiele („manual“) bleiben außen vor, sonst würde die Namenssuche sie wieder zusammenlegen. */
 export function refreshMetadata() {
-  db().prepare("UPDATE games SET enrich_state = 'pending'").run();
+  db().prepare("UPDATE games SET enrich_state = 'pending' WHERE enrich_state != 'manual'").run();
 }
 
 export function resetNotFound() {

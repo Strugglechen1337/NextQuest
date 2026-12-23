@@ -18,7 +18,7 @@ export function updateMode(value: Runtime) {
       value === "docker"
         ? "Neue Version: docker compose pull && docker compose up -d"
         : value === "windows"
-          ? "Updates kommen automatisch über die Windows-App"
+          ? "Die Windows-App lädt neue Versionen automatisch und fragt vor der Installation nach"
           : null,
   };
 }

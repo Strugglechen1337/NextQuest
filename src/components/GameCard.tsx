@@ -54,6 +54,7 @@ export function GameCard({
             {game.title}
           </div>
           {game.ownerships.some(o => o.platform === "gamepass" && o.leavingSoon) && <div className="text-[11px] text-amber-200">Verlässt Game Pass bald</div>}
+          {game.ownerships.some(o => o.former) && <div className="text-[11px] text-white/55">Nicht mehr im Game Pass</div>}
           {progress.length > 0 && <div className="text-[11px] text-emerald-300">ca. {Math.round(Math.max(...progress))} % geschafft</div>}
           <div className="flex flex-wrap gap-1">
             {platformsOf(game).map((p) => (

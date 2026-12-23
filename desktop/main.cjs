@@ -8,7 +8,7 @@ const net = require('node:net');
 const QRCode = require('qrcode');
 const { lanAddress, basic, launchOptions } = require('./helpers.cjs');
 const options = launchOptions(process.argv, process.env);
-let window, tray, child, port, settings, quitting = false;
+let window, tray, child, port, settings, quitting = false, readyVersion = null, installing = false;
 const configDir = process.env.NEXTQUEST_TEST_CONFIG_DIR || path.join(process.env.LOCALAPPDATA || app.getPath('appData'), 'NextQuest');
 if (process.env.NEXTQUEST_TEST_CONFIG_DIR) { fs.mkdirSync(path.join(configDir, 'electron'), { recursive: true }); app.setPath('userData', path.join(configDir, 'electron')); }
 const configPath = path.join(configDir, 'desktop.json');
@@ -62,9 +62,23 @@ function menu() { tray.setContextMenu(Menu.buildFromTemplate([
   { label: 'NextQuest öffnen', click: openWindow }, { label: 'Auf dem Handy öffnen', click: phone },
   { label: `Passwort: ${settings.password}`, enabled: false },
   { label: 'Mit Windows starten', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: item => app.setLoginItemSettings({ openAtLogin: item.checked }) },
+  ...(readyVersion ? [{ label: `Update auf ${readyVersion} installieren`, click: installUpdate }] : []),
   { label: 'Nach Updates suchen', click: () => autoUpdater.checkForUpdates().catch(e => dialog.showErrorBox('Update', e.message)) },
   { label: 'Datenordner öffnen', click: () => shell.openPath(settings.dataDir) }, { type: 'separator' }, { label: 'Beenden', click: () => { quitting = true; app.quit(); } }
 ])); }
+async function installUpdate() {
+  if (installing) return;
+  installing = true;
+  try { await backup(); quitting = true; if (child) child.kill(); autoUpdater.quitAndInstall(); }
+  catch (e) { installing = false; dialog.showErrorBox('Update nicht installiert', `Sicherung fehlgeschlagen: ${e.message}`); }
+}
+/** Update ist geladen: nur nach Rückfrage installieren, „Später“ bleibt im Infobereich-Menü erreichbar. */
+async function offerUpdate(info) {
+  if (installing) return;
+  readyVersion = info.version; menu();
+  const choice = await dialog.showMessageBox({ type: 'question', title: 'NextQuest-Update', message: `NextQuest ${info.version} ist bereit.`, detail: 'Vor der Installation wird eine Sicherung angelegt. NextQuest wird dabei kurz beendet. Mit „Später“ findest du das Update im Menü des Infobereichs.', buttons: ['Jetzt installieren', 'Später'], defaultId: 0, cancelId: 1, noLink: true });
+  if (choice.response === 0) await installUpdate();
+}
 async function start() {
   try { settings = JSON.parse(fs.readFileSync(configPath, 'utf8')); } catch {
     settings = { password: crypto.randomBytes(12).toString('base64url'), dataDir: path.join(configDir, 'data') };
@@ -86,7 +100,7 @@ async function start() {
   tray = new Tray(icon); tray.setToolTip('NextQuest'); tray.on('double-click', openWindow); menu(); openWindow(); if (options.qrScreenshot) await phone();
   autoUpdater.autoDownload = true; autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.on('error', e => console.error('Update:', e));
-  autoUpdater.on('update-downloaded', async () => { try { await backup(); quitting = true; if (child) child.kill(); autoUpdater.quitAndInstall(); } catch (e) { dialog.showErrorBox('Update nicht installiert', `Sicherung fehlgeschlagen: ${e.message}`); } });
+  autoUpdater.on('update-downloaded', info => { offerUpdate(info).catch(e => console.error('Update:', e)); });
   if (app.isPackaged) autoUpdater.checkForUpdates().catch(() => {});
 }
 if (!app.requestSingleInstanceLock()) app.quit(); else {
