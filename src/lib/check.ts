@@ -98,26 +98,40 @@ function similarity(q: string, name: string): number {
   return 0;
 }
 
+export interface IgdbHit { id: number; name: string; bundles?: number[] }
+export interface IgdbIdentity { id: number | null; bundles: number[] }
+/** Wählt aus IGDB-Treffern das gemeinte Spiel und sammelt, in welchen Sammlungen es oder seine Neuauflage steckt. */
+export function identify(hits: IgdbHit[], title: string, normalize: (s: string) => string): IgdbIdentity {
+  const target = comparable(title, normalize);
+  if (!target) return { id: null, bundles: [] };
+  const same = hits.filter(h => comparable(h.name, normalize).replace(/ (remastered|remaster|remake|hd)$/, "") === target);
+  return {
+    id: same.find(h => comparable(h.name, normalize) === target)?.id ?? null,
+    bundles: Array.from(new Set(same.flatMap(h => h.bundles ?? []))),
+  };
+}
+
 /** Mehr Vorschläge helfen niemandem und machen die Antwort nur groß */
 const MAX_SIMILAR = 100;
 
-export function matchGames(games: Game[], input: StoreInput, normalize: (s: string) => string, igdbId?: number | null) {
+export function matchGames(games: Game[], input: StoreInput, normalize: (s: string) => string, igdbId?: number | null, bundles: number[] = []) {
   const q = comparable(input.title, normalize), cq = compact(q);
   // Ein Store-Link ohne ermittelten Titel besteht nur aus seiner Nummer, damit lässt sich nichts Ähnliches suchen
   const searchable = q.length >= 2 && !(input.kind && input.title === input.id?.replace(/^concept:/, ""));
-  const exact: Game[] = [], found: { game: Game; score: number; name: string }[] = [];
+  const exact: Game[] = [], inside: Game[] = [], found: { game: Game; score: number; name: string }[] = [];
   for (const game of games) {
     const names = Array.from(new Set([game.title, ...game.ownerships.map(o => o.title)])).map(n => comparable(n, normalize)).filter(Boolean);
     const idMatch = input.id && game.ownerships.some(o => (o.platform === input.platform || (input.platform === "xbox" && o.platform === "gamepass")) && o.externalId.toLowerCase() === input.id!.toLowerCase());
     if (idMatch || (igdbId && game.igdbId === igdbId) || (q && names.some(n => n === q || (cq.length >= 4 && compact(n) === cq)))) { exact.push(game); continue; }
+    if (game.igdbId && bundles.includes(game.igdbId)) { inside.push(game); continue; }
     if (!searchable) continue;
     const score = Math.max(0, ...names.map(n => similarity(q, n)));
     if (score) found.push({ game, score, name: names[0] ?? "" });
   }
   // Tippfehler nur unterstellen, wenn es sonst keinen echten Treffer gibt
-  const real = exact.length > 0 || found.some(f => f.score > 2);
+  const real = exact.length > 0 || inside.length > 0 || found.some(f => f.score > 2);
   const similar = found.filter(f => !real || f.score > 1)
     .sort((a, b) => b.score - a.score || Number(b.game.owned ?? false) - Number(a.game.owned ?? false) || a.name.localeCompare(b.name, "de", { numeric: true }))
     .slice(0, MAX_SIMILAR).map(f => f.game);
-  return { exact, similar };
+  return { exact, inside, similar };
 }

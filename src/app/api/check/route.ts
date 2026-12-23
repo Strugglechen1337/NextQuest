@@ -8,7 +8,7 @@ import { listGames, listGamesSlim, normalizeTitle } from "@/lib/library";
 export async function GET(req: NextRequest) {
   const q = (req.nextUrl.searchParams.get("q") ?? "").trim().slice(0, 1000);
   return handle(async () => {
-    if (!q) return { query: "", exact: [], similar: [] };
+    if (!q) return { query: "", exact: [], inside: [], similar: [] };
     const input = parseStoreInput(q);
     try {
       if (input.kind === "steam") {
@@ -32,8 +32,8 @@ export async function GET(req: NextRequest) {
     } catch { /* Lokaler ID-Abgleich bleibt auch ohne Store erreichbar. */ }
     const games = listGames();
     const preliminary = matchGames(games, input, normalizeTitle);
-    const igdbId = preliminary.exact.length ? null : await findIgdbIdentity(input.title);
-    const { exact, similar } = matchGames(games, input, normalizeTitle, igdbId);
-    return { query: input.title, igdb: igdbConfigured(), unresolved: !!input.kind && (input.title === input.id || input.title === input.id?.replace(/^concept:/, "")), exact: listGamesSlim(exact), similar: listGamesSlim(similar) };
+    const igdb = preliminary.exact.length ? null : await findIgdbIdentity(input.title);
+    const { exact, inside, similar } = matchGames(games, input, normalizeTitle, igdb?.id, igdb?.bundles);
+    return { query: input.title, igdb: igdbConfigured(), unresolved: !!input.kind && (input.title === input.id || input.title === input.id?.replace(/^concept:/, "")), exact: listGamesSlim(exact), inside: listGamesSlim(inside), similar: listGamesSlim(similar) };
   });
 }

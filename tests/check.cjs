@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const ts = require("typescript");
 require.extensions[".ts"] = (m, f) => m._compile(ts.transpileModule(fs.readFileSync(f, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, f);
-const { parseStoreInput, matchGames } = require("../src/lib/check.ts");
+const { parseStoreInput, matchGames, identify } = require("../src/lib/check.ts");
 const norm = s => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const game = (title, platform, externalId) => ({ title, igdbId: 42, ownerships: [{ title, platform, externalId }] });
 test("erkennt Store-Links und lehnt fremde Hosts ab", () => {
@@ -44,4 +44,17 @@ test("unterstellt keine falschen Zahlen und keine Tippfehler neben echten Treffe
   assert.deepEqual(titles("Stardew Valley"), []);
   // Store-Link, dessen Titel nicht ermittelt werden konnte
   assert.deepEqual(titles("https://store.steampowered.com/app/22222"), []);
+});
+test("erkennt Spiele, die in einer eigenen Sammlung stecken", () => {
+  const { normalizeTitle } = require("../src/lib/normalize-title.ts");
+  const hits = [{ id: 1, name: "Halo 2", bundles: [90] }, { id: 2, name: "Halo 2: Anniversary", bundles: [91] }, { id: 3, name: "Halo 2 Remastered", bundles: [91, 92] }, { id: 4, name: "Halo 3", bundles: [93] }];
+  assert.deepEqual(identify(hits, "Halo 2", normalizeTitle), { id: 1, bundles: [90, 91, 92] });
+  assert.deepEqual(identify(hits, "Halo", normalizeTitle), { id: null, bundles: [] });
+  const games = [{ ...game("Halo: The Master Chief Collection", "xbox", "a"), igdbId: 91 }, { ...game("Halo Wars 2", "xbox", "b"), igdbId: 5 }, { ...game("Halo 3", "xbox", "c"), igdbId: 4 }];
+  const r = matchGames(games, { title: "Halo 2" }, normalizeTitle, 1, [90, 91, 92]);
+  assert.deepEqual(r.exact, []);
+  assert.deepEqual(r.inside.map(g => g.title), ["Halo: The Master Chief Collection"]);
+  assert.deepEqual(r.similar.map(g => g.title), ["Halo Wars 2"]);
+  // Ohne IGDB-Angaben darf nichts als enthalten gelten
+  assert.deepEqual(matchGames([{ ...games[0], igdbId: null }], { title: "Halo 2" }, normalizeTitle).inside, []);
 });
