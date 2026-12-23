@@ -3,8 +3,9 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import type { Game } from "@/lib/types";
 import { PLATFORMS } from "@/lib/platforms";
+import { GameDetail } from "./GameDetail";
 
-type Result = { query: string; exact: Game[]; similar: Game[]; error?: string; unresolved?: boolean };
+type Result = { query: string; exact: Game[]; similar: Game[]; igdb?: boolean; error?: string; unresolved?: boolean };
 export function Check({ initialQuery }: { initialQuery: string }) {
   const [query, setQuery] = useState(initialQuery);
   const [browserQuery, setBrowserQuery] = useState(initialQuery);
@@ -18,6 +19,10 @@ export function Check({ initialQuery }: { initialQuery: string }) {
     api<Result>(`/api/check?q=${encodeURIComponent(browserQuery)}`).then(r => { if (active) setResult(r); }).catch(() => { if (active) setResult({ query: browserQuery, exact: [], similar: [], error: "Prüfung fehlgeschlagen. Bitte erneut versuchen." }); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [browserQuery]);
+  const [selected, setSelected] = useState<number | null>(null);
+  const selectedGame = result && selected ? [...result.exact, ...result.similar].find(g => g.id === selected) ?? null : null;
+  // Nach einer Änderung im Spielfenster neu prüfen; schlägt das fehl, bleibt das bisherige Ergebnis stehen
+  const reload = () => { api<Result>(`/api/check?q=${encodeURIComponent(browserQuery)}`).then(setResult, () => {}); };
   const owned = result?.exact.flatMap(g => g.ownerships).filter(o => o.platform !== "gamepass") ?? [];
   const inPass = result?.exact.some(g => g.inGamePass);
   return <section className="mx-auto w-full min-w-0 max-w-3xl space-y-6 pb-12 [overflow-wrap:anywhere]">
@@ -30,7 +35,18 @@ export function Check({ initialQuery }: { initialQuery: string }) {
       {result.error ? <p>{result.error}</p> : <><p className="text-sm text-white/60">Ergebnis für {result.query}</p><h2 className="mt-2 text-2xl font-bold">{owned.length ? "✅ Hast du schon" : inPass ? "🎮 Im Game Pass enthalten" : "❌ Nicht in deiner Sammlung"}</h2>
       {result.unresolved && !result.exact.length && <p className="mt-3 text-white/70">Der Store ist nicht erreichbar oder liefert keinen Titel. Bitte suche mit dem Spielnamen erneut.</p>}
       {owned.length > 0 && <p className="mt-3 text-lg">Auf {[...new Set(owned.map(o => `${PLATFORMS[o.platform].label}${o.playtimeMin ? ` (${Math.round(o.playtimeMin / 60 * 10) / 10} Std)` : ""}`))].join(" und ")}{inPass ? " · Auch im Game Pass" : ""}</p>}
-      {result.similar.length > 0 && <div className="mt-6"><h3 className="font-semibold">Meintest du …?</h3><ul className="mt-2 space-y-2 text-white/75">{result.similar.map(g => <li key={g.id}>{g.title} – {g.ownerships.map(o => PLATFORMS[o.platform].label).join(", ")}</li>)}</ul></div>}</>}
+      {result.exact.length > 0 && <GameList games={result.exact} onOpen={setSelected} />}
+      {result.similar.length > 0 && <div className="mt-6"><h3 className="font-semibold">Meintest du …?</h3><GameList games={result.similar} onOpen={setSelected} /></div>}</>}
     </div>}</div>
+    <GameDetail key={selected ?? 0} game={selectedGame} igdb={!!result?.igdb} onClose={() => setSelected(null)} onChanged={reload} />
   </section>;
+}
+
+function GameList({ games, onOpen }: { games: Game[]; onOpen: (id: number) => void }) {
+  return <ul className="mt-3 space-y-2">{games.map(g => <li key={g.id}>
+    <button type="button" onClick={() => onOpen(g.id)} className="flex min-h-12 w-full items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-4 py-2.5 text-left transition hover:border-violet-400/60 hover:bg-white/10">
+      <span className="min-w-0 flex-1"><span className="block font-semibold">{g.title}</span><span className="block text-sm text-white/60">{[...new Set(g.ownerships.map(o => PLATFORMS[o.platform].label))].join(", ")}</span></span>
+      <span aria-hidden="true" className="text-xl text-white/45">›</span>
+    </button>
+  </li>)}</ul>;
 }
