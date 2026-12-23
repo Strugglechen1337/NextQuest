@@ -1,4 +1,4 @@
-﻿import "server-only";
+import "server-only";
 import { db, tx } from "./db";
 import { getSetting } from "./settings";
 import { layers } from "./xbox";
@@ -84,16 +84,16 @@ export async function syncPsnUnlocks(limit = 25): Promise<number> {
     if (!ids.length) { store(row, "playstation", null); continue; }
     try {
       const mapping = await apiJson<Record<string, unknown>>(`/trophy/v1/users/me/titles/trophyTitles?npTitleIds=${encodeURIComponent(ids.join(","))}`, token);
-      if (!Array.isArray(mapping.titles)) throw new Error("Ung?ltige Titelzuordnung");
+      if (!Array.isArray(mapping.titles)) throw new Error("Ungültige Titelzuordnung");
       const sets = new Map<string, string>();
       for (const item of mapping.titles.map(record)) {
-        if (!ids.includes(String(item.npTitleId)) || !Array.isArray(item.trophyTitles)) throw new Error("Ung?ltige Titelzuordnung");
+        if (!ids.includes(String(item.npTitleId)) || !Array.isArray(item.trophyTitles)) throw new Error("Ungültige Titelzuordnung");
         for (const entry of item.trophyTitles.map(record)) {
-          if (typeof entry.npCommunicationId !== "string" || !["trophy", "trophy2"].includes(String(entry.npServiceName))) throw new Error("Ung?ltiger Troph?ensatz");
+          if (typeof entry.npCommunicationId !== "string" || !["trophy", "trophy2"].includes(String(entry.npServiceName))) throw new Error("Ungültiger Trophäensatz");
           sets.set(entry.npCommunicationId, String(entry.npServiceName));
         }
       }
-      if (mapping.titles.length !== ids.length) throw new Error("Unvollst?ndige Titelzuordnung");
+      if (mapping.titles.length !== ids.length) throw new Error("Unvollständige Titelzuordnung");
       const all: Unlock[] = [];
       for (const [id, service] of sets) {
       for (let offset = 0; offset < 10000; offset += 100) {

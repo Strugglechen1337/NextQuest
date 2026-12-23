@@ -69,4 +69,5 @@ export interface LibraryStats {
   playtimeMin: number;
   gamePassOnly: number;
   pendingEnrich: number;
+  germanTexts: number;
 }

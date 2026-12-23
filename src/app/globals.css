@@ -7,6 +7,8 @@
   --space-page-y: clamp(1rem, 2.2vw, 1.75rem);
   --space-section: clamp(1rem, 2vw, 1.5rem);
   --grid-gap: clamp(0.5rem, 1.1vw, 0.875rem);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
   color-scheme: dark;
 }
 
@@ -56,8 +58,8 @@ code {
   margin-inline: auto;
   padding-left: 1rem;
   padding-right: 1rem;
-  padding-left: calc(clamp(0.875rem, 2.5vw, 2.25rem) + env(safe-area-inset-left, 0px));
-  padding-right: calc(clamp(0.875rem, 2.5vw, 2.25rem) + env(safe-area-inset-right, 0px));
+  padding-left: calc(clamp(0.875rem, 2.5vw, 2.25rem) + var(--safe-left));
+  padding-right: calc(clamp(0.875rem, 2.5vw, 2.25rem) + var(--safe-right));
 }
 
 .game-grid {

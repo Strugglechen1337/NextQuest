@@ -1,10 +1,13 @@
 import "server-only";
 import { db, tx } from "./db";
-import { getSetting } from "./settings";
+import { getSetting, setSetting } from "./settings";
+import { parseGoals } from "./goals";
 import { sessionData, snapshotPlaytime } from "./session-data";
 import { effectiveStatus, GAME_STATUSES, type GameStatus } from "./game-status";
 import { PLATFORMS, type PlatformId } from "./platforms";
 import type { Game, LibraryStats, Ownership } from "./types";
+import { plausibleTtb } from "./duration";
+import { significantTags } from "./session-learning";
 
 import { normalizeTitle } from "./normalize-title";
 export { normalizeTitle } from "./normalize-title";
@@ -124,9 +127,7 @@ export function listGames(): Game[] {
       modes: parseList(g.modes),
       keywords: parseList(g.keywords),
       sessionPref: g.session_pref,
-      ttbHastily: g.ttb_hastily,
-      ttbNormally: g.ttb_normally,
-      ttbCompletely: g.ttb_completely,
+      ...plausibleTtb({ ttbHastily: g.ttb_hastily, ttbNormally: g.ttb_normally, ttbCompletely: g.ttb_completely }),
       releaseYear: g.release_year,
       summary: g.summary,
       summaryDe: g.summary_de,
@@ -165,8 +166,31 @@ export function listGames(): Game[] {
   return result;
 }
 
+/** Sammlung für die Oberfläche: ohne Beschreibungen (lädt die Detailansicht nach) und ohne Tags, die nichts bewirken. */
+export function listGamesSlim(games = listGames()): Game[] {
+  return games.map((g) => {
+    const relevant = new Set(significantTags(g.steamTags ?? []));
+    return {
+      ...g,
+      summary: null,
+      summaryDe: null,
+      summaryDeSource: null,
+      steamTags: g.steamTags?.filter((t) => relevant.has(t.name)),
+    };
+  });
+}
+
+export function gameSummary(gameId: number): Pick<Game, "summary" | "summaryDe" | "summaryDeSource"> {
+  const g = db().prepare("SELECT summary, summary_de, summary_de_state FROM games WHERE id = ?").get(gameId) as
+    | Pick<GameRow, "summary" | "summary_de" | "summary_de_state">
+    | undefined;
+  if (!g) throw new Error("Spiel nicht gefunden.");
+  return { summary: g.summary, summaryDe: g.summary_de, summaryDeSource: descriptionSource(g.summary_de_state) };
+}
+
 export function stats(games: Game[]): LibraryStats {
   return {
+    germanTexts: games.filter((g) => g.summaryDe).length,
     total: games.length,
     owned: games.filter((g) => g.owned).length,
     duplicates: games.filter((g) => g.copies > 1).length,
@@ -326,6 +350,11 @@ export function applyMeta(gameId: number, meta: Partial<GameMeta>, state?: Game[
 export function mergeGames(fromId: number, intoId: number) {
   const d = db();
   d.prepare("UPDATE games SET completed_on = COALESCE(completed_on, (SELECT completed_on FROM games WHERE id = ?)) WHERE id = ?").run(fromId, intoId);
+  // Ein Ziel „Spiel X durchspielen“ zeigt weiter auf dasselbe Spiel
+  const goals = parseGoals(getSetting("goals"));
+  if (goals.some((g) => g.gameId === fromId)) {
+    setSetting("goals", JSON.stringify(goals.map((g) => (g.gameId === fromId ? { ...g, gameId: intoId } : g))));
+  }
   d.prepare("UPDATE playtime_snapshots SET game_id = ? WHERE game_id = ?").run(intoId, fromId);
   d.prepare(`INSERT OR IGNORE INTO achievement_unlocks(game_id, platform, external_id, unlocked_at)
     SELECT ?, platform, external_id, unlocked_at FROM achievement_unlocks WHERE game_id = ?`).run(intoId, fromId);

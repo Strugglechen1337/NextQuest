@@ -82,7 +82,7 @@ export function AppNav() {
 
       <nav
         aria-label="Mobile Navigation"
-        className="mobile-bottom-nav fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#0b0d14]/95 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] backdrop-blur-lg"
+        className="mobile-bottom-nav fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#0b0d14]/95 pb-[env(safe-area-inset-bottom)] pl-[var(--safe-left)] pr-[var(--safe-right)] backdrop-blur-lg"
       >
         <Link
           href="/"

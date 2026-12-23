@@ -2,14 +2,15 @@ import { gameGenres, type GenreCategory } from "./genres";
 import { PLATFORM_ORDER, PLATFORMS, type PlatformId } from "./platforms";
 import { hasMultiplayer } from "./session";
 import type { Game } from "./types";
+import { ENDLESS_MINUTES } from "./duration";
 
 /**
  * Filtert und sortiert die Spiele für die „Weiterspielen“-Reihe:
- * nicht durchgespielte Spiele mit `lastPlayed`, absteigend nach Datum, max. `limit` (Standard 12).
+ * weder durchgespielte noch abgebrochene Spiele mit `lastPlayed`, absteigend nach Datum, max. `limit` (Standard 12).
  */
 export function getContinueGames(games: readonly Game[], limit = 12): Game[] {
   return games
-    .filter((g) => !g.completed && !!g.lastPlayed && !Number.isNaN(Date.parse(g.lastPlayed)))
+    .filter((g) => !g.completed && g.status !== "abandoned" && !!g.lastPlayed && !Number.isNaN(Date.parse(g.lastPlayed)))
     .sort((a, b) => {
       const ta = Date.parse(a.lastPlayed!);
       const tb = Date.parse(b.lastPlayed!);
@@ -44,6 +45,11 @@ export function getStoryProgressPercent(game: Game): number | null {
   if (game.playtimeMin <= 0) return 0;
   const raw = Math.round((game.playtimeMin / total) * 100);
   return Math.min(99, Math.max(1, raw));
+}
+
+/** Eigenes Spiel, das noch vor einem liegt – der wechselnde Abo-Katalog und Abgebrochenes zählen nicht. */
+export function isOpenOwned(g: Game): boolean {
+  return g.owned && !g.completed && g.status !== "completed" && g.status !== "abandoned";
 }
 
 export interface PlatformStat {
@@ -130,13 +136,14 @@ export function computeLibraryStatistics(games: readonly Game[], now: Date = new
   const owned = games.filter((g) => g.owned).length;
   const gamePassOnly = games.filter((g) => !g.owned && g.inGamePass).length;
   const completed = games.filter((g) => g.completed).length;
-  const completionRatePercent = total > 0 ? Math.round((completed / total) * 100) : 0;
+  const completable = games.filter((g) => g.owned || g.completed).length;
+  const completionRatePercent = completable > 0 ? Math.round((completed / completable) * 100) : 0;
   const totalPlaytimeMin = games.reduce((sum, g) => sum + g.playtimeMin, 0);
 
-  const openGames = games.filter((g) => !g.completed);
+  const openGames = games.filter(isOpenOwned);
   const pileOfShameCount = openGames.filter((g) => g.playtimeMin === 0).length;
   const unplayedTotalCount = games.filter((g) => g.playtimeMin === 0).length;
-  const openWithKnownDuration = openGames.filter((g) => g.ttbNormally !== null && g.ttbNormally > 0);
+  const openWithKnownDuration = openGames.filter((g) => g.ttbNormally !== null && g.ttbNormally > 0 && g.ttbNormally <= ENDLESS_MINUTES);
   const remainingTtbMin = openWithKnownDuration.reduce((sum, g) => sum + (g.ttbNormally ?? 0), 0);
 
   const duplicatesCount = games.filter((g) => g.copies > 1).length;

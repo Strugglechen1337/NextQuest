@@ -1,6 +1,12 @@
 import { handle } from "@/lib/api";
 import { db, tx } from "@/lib/db";
-import { applyMeta, setCompleted, setCompletedOn, setGameStatus, setUserReview, type GameMeta } from "@/lib/library";
+import { applyMeta, gameSummary, setCompleted, setCompletedOn, setGameStatus, setUserReview, type GameMeta } from "@/lib/library";
+
+/** Beschreibung eines Spiels – die Sammlung selbst wird ohne diese langen Texte übertragen. */
+export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const { id } = await ctx.params;
+  return handle(() => gameSummary(Number(id)));
+}
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;

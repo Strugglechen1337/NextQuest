@@ -21,6 +21,7 @@ import { GameCard } from "./GameCard";
 import { GameDetail } from "./GameDetail";
 import { GoalsHomeBanner } from "./GoalsHomeBanner";
 import { SuggestPanel } from "./SuggestPanel";
+import { useDialog } from "./useDialog";
 import { Notice } from "./ui";
 
 type Status = GameStatus | "all";
@@ -49,6 +50,30 @@ const SORTS: { id: Sort; label: string }[] = [
 ];
 
 const PAGE = 120;
+
+const FILTER_KEY = "nextquest-filters";
+type SavedFilters = {
+  q: string; platforms: PlatformId[]; genres: string[]; status: Status; ownership: Ownership; duration: Duration; onlyDupes: boolean; sort: Sort;
+};
+
+/** Zuletzt benutzte Filter dieses Tabs; unbekannte Werte (z. B. aus einer älteren Version) fallen weg. */
+function savedFilters(): Partial<SavedFilters> {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(FILTER_KEY) ?? "{}") as Partial<SavedFilters>;
+    return {
+      q: typeof v.q === "string" ? v.q : "",
+      platforms: Array.isArray(v.platforms) ? v.platforms.filter((p) => PLATFORM_ORDER.includes(p)) : [],
+      genres: Array.isArray(v.genres) ? v.genres.filter((g) => typeof g === "string") : [],
+      status: v.status === "all" || (v.status && Object.hasOwn(GAME_STATUSES, v.status)) ? v.status : "open",
+      ownership: v.ownership && ["owned", "all", "gamepass", "leaving"].includes(v.ownership) ? v.ownership : "owned",
+      duration: DURATIONS.some((d) => d.id === v.duration) ? v.duration : "any",
+      sort: SORTS.some((s) => s.id === v.sort) ? v.sort : "playtime",
+      onlyDupes: v.onlyDupes === true,
+    };
+  } catch {
+    return {};
+  }
+}
 
 function sortGames(list: Game[], sort: Sort) {
   const nullLast = (a: number | null, b: number | null, dir: 1 | -1) => {
@@ -95,6 +120,7 @@ export function Library() {
   const [onlyDupes, setOnlyDupes] = useState(false);
   const [sort, setSort] = useState<Sort>("playtime");
   const [limit, setLimit] = useState(PAGE);
+  const [restored, setRestored] = useState(false);
 
   const toggleGenre = useCallback((label: string) => {
     setGenres((prev) => (prev.includes(label) ? prev.filter((x) => x !== label) : [...prev, label]));
@@ -115,6 +141,16 @@ export function Library() {
     if (params.get("filter") === "1" || params.get("sheet") === "1") {
       setFilterSheetOpen(true);
     }
+    const saved = savedFilters();
+    setQ(saved.q ?? "");
+    setPlatforms(saved.platforms ?? []);
+    setGenres(saved.genres ?? []);
+    setStatus(saved.status ?? "open");
+    setOwnership(saved.ownership ?? "owned");
+    setDuration(saved.duration ?? "any");
+    setOnlyDupes(saved.onlyDupes ?? false);
+    setSort(saved.sort ?? "playtime");
+    setRestored(true);
     const urlGenres = params.get("genre") ?? params.get("genres");
     if (urlGenres) {
       setGenres(
@@ -127,6 +163,13 @@ export function Library() {
     load();
     /* eslint-enable react-hooks/set-state-in-effect */
   }, [load]);
+
+  // Filter überstehen das Neuladen der Seite (bis der Tab geschlossen wird)
+  useEffect(() => {
+    if (!restored) return;
+    const filters: SavedFilters = { q, platforms, genres, status, ownership, duration, onlyDupes, sort };
+    try { sessionStorage.setItem(FILTER_KEY, JSON.stringify(filters)); } catch { /* Speicher gesperrt */ }
+  }, [restored, q, platforms, genres, status, ownership, duration, onlyDupes, sort]);
 
   const games = useMemo(() => data?.games ?? [], [data]);
   const gamePassOn = data?.settings["gamepass.enabled"] === "1";
@@ -570,17 +613,7 @@ function FilterBottomSheet({
   onReset: () => void;
   resultCount: number;
 }) {
-  useEffect(() => {
-    if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open, onClose]);
+  const ref = useDialog(open, onClose);
 
   if (!open) return null;
 
@@ -590,10 +623,12 @@ function FilterBottomSheet({
       onClick={onClose}
     >
       <div
+        ref={ref}
         role="dialog"
         aria-modal="true"
         aria-label="Filter und Sortierung"
-        className="flex max-h-[min(92dvh,48rem)] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border-t border-white/15 bg-[#11141d] shadow-2xl"
+        tabIndex={-1}
+        className="outline-none pr-[var(--safe-right)] pl-[var(--safe-left)] flex max-h-[min(92dvh,48rem)] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border-t border-white/15 bg-[#11141d] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sticky top-0 z-20 flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#11141d]/95 px-4 py-2.5 backdrop-blur">

@@ -42,6 +42,7 @@ export const SETTING_KEYS = [
   "epic.displayName",
   "epic.lastSync",
   "goals",
+  "igdb.searchVersion",
 ] as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[number];

@@ -1,6 +1,7 @@
 import "server-only";
 import { db, tx } from "./db";
-import { applyMeta, normalizeTitle, type GameMeta } from "./library";
+import { applyMeta, type GameMeta } from "./library";
+import { cleanSearchTitle, pickMatch } from "./igdb-match";
 import { getSetting, setSetting } from "./settings";
 
 const API = "https://api.igdb.com/v4";
@@ -34,6 +35,12 @@ async function token(): Promise<{ clientId: string; token: string }> {
   return { clientId, token: t.access_token };
 }
 
+class IgdbError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
 let lastCall = 0;
 async function query<T>(endpoint: string, body: string, auth?: { clientId: string; token: string }): Promise<T> {
   const a = auth ?? (await token());
@@ -46,12 +53,13 @@ async function query<T>(endpoint: string, body: string, auth?: { clientId: strin
     headers: { "Client-ID": a.clientId, Authorization: `Bearer ${a.token}`, Accept: "application/json" },
     body,
     cache: "no-store",
+    signal: AbortSignal.timeout(30_000),
   });
   if (res.status === 401) {
     setSetting("igdb.token", null);
     throw new Error("IGDB-Anmeldung abgelaufen – bitte erneut versuchen.");
   }
-  if (!res.ok) throw new Error(`IGDB-Fehler ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  if (!res.ok) throw new IgdbError(res.status, `IGDB-Fehler ${res.status}: ${(await res.text()).slice(0, 200)}`);
   return res.json() as Promise<T>;
 }
 
@@ -168,8 +176,43 @@ interface PendingRow {
   igdb_id: number | null;
 }
 
+/**
+ * Sucht Spiele über den Namen. Zuerst alle auf einmal über den genauen Titel, der Rest einzeln über die
+ * Volltextsuche: In einer Multiquery liefert IGDB für `search` immer eine leere Liste.
+ * Übernommen wird nur, was nach dem Vereinheitlichen gleich heißt – ein falscher Treffer würde Spiele zusammenlegen.
+ */
+async function findByName(rows: PendingRow[]): Promise<Map<number, IgdbGame>> {
+  const out = new Map<number, IgdbGame>();
+  // Ein einzelner unverträglicher Titel (400) darf den ganzen Lauf nicht abbrechen
+  const lookup = async (body: string) => {
+    try {
+      return await query<IgdbGame[]>("games", body);
+    } catch (e) {
+      if (e instanceof IgdbError && e.status === 400) return [];
+      throw e;
+    }
+  };
+  if (!rows.length) return out;
+  const names = rows.map((r) => `name ~ "${escape(cleanSearchTitle(r.title))}"`).join(" | ");
+  const exact = await lookup(`${GAME_FIELDS}; where version_parent = null & (${names}); limit 500;`);
+  for (const r of rows) {
+    const hit =
+      pickMatch(r.title, exact) ??
+      pickMatch(r.title, await lookup(`search "${escape(cleanSearchTitle(r.title))}"; ${GAME_FIELDS}; where version_parent = null; limit 20;`));
+    if (hit) out.set(r.id, hit);
+  }
+  return out;
+}
+
+/** Erhöhen, wenn sich die Suche verbessert: Bisher nicht gefundene Spiele werden dann einmal neu gesucht. */
+const SEARCH_VERSION = "2";
+
 /** Reichert bis zu `limit` Spiele mit IGDB-Daten an. Gibt zurück, wie viele noch offen sind. */
 export async function enrichBatch(limit = 40) {
+  if (getSetting("igdb.searchVersion") !== SEARCH_VERSION) {
+    resetNotFound();
+    setSetting("igdb.searchVersion", SEARCH_VERSION);
+  }
   const pending = db()
     .prepare(
       `SELECT g.id, g.title, g.igdb_id,
@@ -187,26 +230,8 @@ export async function enrichBatch(limit = 40) {
   const steamMap = await steamToIgdb(pending.filter((p) => !p.igdb_id && p.steam_app).map((p) => p.steam_app!));
   for (const p of pending) if (!p.igdb_id && p.steam_app && steamMap.has(p.steam_app)) found.set(p.id, steamMap.get(p.steam_app)!);
 
-  // 2) Rest per Namenssuche (max. 10 Suchen pro Multiquery)
-  const rest = pending.filter((p) => !found.has(p.id));
-  const byName = new Map<number, IgdbGame>();
-  for (let i = 0; i < rest.length; i += 10) {
-    const chunk = rest.slice(i, i + 10);
-    const body = chunk
-      .map(
-        (p, idx) =>
-          `query games "q${idx}" { search "${escape(p.title)}"; ${GAME_FIELDS}; where version_parent = null; limit 5; };`,
-      )
-      .join("\n");
-    const res = await query<{ name: string; result: IgdbGame[] }[]>("multiquery", body);
-    for (const r of res) {
-      const p = chunk[Number(r.name.slice(1))];
-      if (!p || !r.result?.length) continue;
-      const norm = normalizeTitle(p.title);
-      const best = r.result.find((g) => normalizeTitle(g.name) === norm) ?? r.result[0];
-      byName.set(p.id, best);
-    }
-  }
+  // 2) Rest per Namenssuche
+  const byName = await findByName(pending.filter((p) => !found.has(p.id)));
 
   // 3) Details für die über Steam gefundenen IDs laden
   const steamIds = [...new Set(found.values())];
@@ -228,9 +253,7 @@ export async function enrichBatch(limit = 40) {
     for (const p of pending) {
       const m = metas.get(p.id);
       if (m) {
-        // Den eigenen Titel behalten, wenn die Namenssuche nur ungefähr passt
-        const keepTitle = !found.has(p.id) && normalizeTitle(m.title) !== normalizeTitle(p.title);
-        applyMeta(p.id, keepTitle ? { ...m, title: p.title } : m, "done");
+        applyMeta(p.id, m, "done");
       } else {
         db().prepare("UPDATE games SET enrich_state = 'notfound' WHERE id = ?").run(p.id);
       }

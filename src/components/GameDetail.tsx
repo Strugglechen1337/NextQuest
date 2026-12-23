@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import type { GameMeta } from "@/lib/library";
 import { PLATFORMS } from "@/lib/platforms";
@@ -24,6 +24,16 @@ export function GameDetail({
   const [rematch, setRematch] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Beschreibungen sind nicht Teil der Sammlung (Datenmenge) und werden beim Öffnen nachgeladen
+  const gameId = game?.id;
+  const [text, setText] = useState<Pick<Game, "summary" | "summaryDe" | "summaryDeSource"> | null>(null);
+  useEffect(() => {
+    if (!gameId) return;
+    let live = true;
+    api<Pick<Game, "summary" | "summaryDe" | "summaryDeSource">>(`/api/games/${gameId}`).then((t) => { if (live) setText(t); }, () => {});
+    return () => { live = false; };
+  }, [gameId]);
 
   if (!game) return null;
 
@@ -151,8 +161,8 @@ export function GameDetail({
             <button type="button" className="btn-ghost" disabled={busy} onClick={() => run(() => api(`/api/games/${game.id}/feedback`, { method: "DELETE" }))}>Zeit-Feedback zurücksetzen</button>
           </div>}
 
-          {(game.summaryDe || game.summary) && <p className="line-clamp-4 text-sm leading-relaxed text-white/75">{game.summaryDe || game.summary}{!game.summaryDe && <span className="text-xs text-white/45"> (englisch)</span>}</p>}
-          {game.summaryDe && game.summaryDeSource?.source === "wikipedia" && <p className="text-xs text-white/45"><a href={game.summaryDeSource.url} target="_blank" rel="noreferrer" className="underline">Quelle: Wikipedia</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" className="underline">CC BY-SA 4.0</a> · gekürzt</p>}
+          {text && (text.summaryDe || text.summary) && <p className="line-clamp-4 text-sm leading-relaxed text-white/75">{text.summaryDe || text.summary}{!text.summaryDe && <span className="text-xs text-white/45"> (englisch)</span>}</p>}
+          {text?.summaryDe && text.summaryDeSource?.source === "wikipedia" && <p className="text-xs text-white/45"><a href={text.summaryDeSource.url} target="_blank" rel="noreferrer" className="underline">Quelle: Wikipedia</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" className="underline">CC BY-SA 4.0</a> · gekürzt</p>}
 
           <div>
             <div className="mb-1.5 text-xs uppercase tracking-wide text-white/45">Wo du es hast</div>

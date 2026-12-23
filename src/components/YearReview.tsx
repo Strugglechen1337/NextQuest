@@ -5,12 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/client";
 import { formatMinutes } from "@/lib/suggest";
 import type { Game } from "@/lib/types";
-import {
-  computeYearReview,
-  type PlaytimeSnapshotRow,
-  type AchievementUnlockRow,
-  type YearReviewData,
-} from "@/lib/year-review";
+import type { YearReviewData } from "@/lib/year-review";
 import { platformsOf } from "./GameCard";
 import { GameDetail } from "./GameDetail";
 import { Cover, Modal, Notice, PlatformPill } from "./ui";
@@ -18,9 +13,8 @@ import type { ShareImageFormat } from "@/lib/share-image";
 
 interface YearReviewApiResponse {
   review: YearReviewData;
-  snapshots: PlaytimeSnapshotRow[];
-  unlocks: AchievementUnlockRow[];
-  games: Game[];
+  /** Größe der gesamten Sammlung */
+  total: number;
   igdb: boolean;
 }
 
@@ -36,16 +30,19 @@ export function YearReview({ embedded = false }: { embedded?: boolean }) {
   const [shareStatus, setShareStatus] = useState<string | null>(null);
   const deckRef = useRef<HTMLDivElement | null>(null);
 
+  const request = useRef(0);
   const load = useCallback(async () => {
+    // Bei schnellem Wechsel zählt nur die zuletzt gewählte Antwort
+    const id = ++request.current;
     try {
-      const res = await api<YearReviewApiResponse>("/api/stats/year");
+      const res = await api<YearReviewApiResponse>(`/api/stats/year${selectedYear ? `?year=${selectedYear}` : ""}`);
+      if (id !== request.current) return;
       setPayload(res);
-      setSelectedYear((prev) => prev ?? res.review.year);
       setError(null);
     } catch (e) {
-      setError((e as Error).message);
+      if (id === request.current) setError((e as Error).message);
     }
-  }, []);
+  }, [selectedYear]);
 
   useEffect(() => {
     /* eslint-disable react-hooks/set-state-in-effect -- Daten für den Jahresrückblick beim Seitenaufruf laden */
@@ -53,20 +50,23 @@ export function YearReview({ embedded = false }: { embedded?: boolean }) {
     /* eslint-enable react-hooks/set-state-in-effect */
   }, [load]);
 
-  const review: YearReviewData | null = useMemo(() => {
-    if (!payload) return null;
-    return computeYearReview(payload.games, payload.snapshots, selectedYear ?? payload.review.year, new Date(), payload.unlocks ?? []);
-  }, [payload, selectedYear]);
+  const review = payload?.review ?? null;
 
-  const selectedGame = useMemo(
-    () => payload?.games.find((g) => g.id === selectedGameId) ?? null,
-    [payload, selectedGameId],
-  );
+  const selectedGame = useMemo(() => {
+    if (!review || !selectedGameId) return null;
+    const games: Game[] = [
+      ...review.collageGames,
+      ...review.newGames,
+      ...review.completedGames.map((c) => c.game),
+      ...(review.mostPlayedGame ? [review.mostPlayedGame.game] : []),
+    ];
+    return games.find((g) => g.id === selectedGameId) ?? null;
+  }, [review, selectedGameId]);
 
   if (error) return <Notice kind="error">Fehler beim Laden: {error}</Notice>;
   if (!payload || !review) return <YearReviewSkeleton />;
 
-  if (payload.games.length === 0) {
+  if (payload.total === 0) {
     return (
       <section className="card p-8 text-center sm:p-12">
         <h1 className="text-xl font-bold sm:text-2xl">Noch keine Daten für deinen Jahresrückblick</h1>
@@ -234,7 +234,7 @@ export function YearReview({ embedded = false }: { embedded?: boolean }) {
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Jahr auswählen">
             {availableYears.map((y) => {
-              const active = y === year;
+              const active = y === (selectedYear ?? year);
               return (
                 <button
                   key={y}
@@ -295,8 +295,8 @@ export function YearReview({ embedded = false }: { embedded?: boolean }) {
                 <div className="text-[11px] font-medium tracking-wider text-violet-200/75 uppercase">
                   Spielzeit {year}
                 </div>
-                <div className="mt-1 text-2xl font-black tracking-tight text-white tabular-nums sm:text-3xl">
-                  {playtimeSource === "unbekannt" ? "Unbekannt" : `${playtimeSource === "geschätzt (Erfolge)" ? "ca. " : ""}${formatMinutes(playtimeMin)}`}
+                <div className="mt-1 text-xl leading-tight font-black tracking-tight break-words text-white tabular-nums sm:text-2xl">
+                  {playtimeSource === "unbekannt" ? "–" : `${playtimeSource === "geschätzt (Erfolge)" ? "ca. " : ""}${formatMinutes(playtimeMin)}`}
                 </div>
                 <div className="mt-0.5 text-[11px] text-white/55">
                   {playtimeSource === "geschätzt (Erfolge)" ? "geschätzt aus Erfolgen" : playtimeSource}
@@ -624,7 +624,7 @@ export function YearReview({ embedded = false }: { embedded?: boolean }) {
             </div>
 
             <div className="text-[11px] text-white/50">
-              Sammlung gesamt: {payload.games.length} Spiele
+              Sammlung gesamt: {payload.total} Spiele
             </div>
           </div>
         </div>

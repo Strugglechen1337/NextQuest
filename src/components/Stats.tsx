@@ -162,7 +162,7 @@ export function Stats() {
               <span className="text-emerald-300 tabular-nums">{formatMinutes(kpis.remainingTtbMin)}</span>
             </div>
             <p className="text-xs text-white/60">
-              Summe der Hauptstory-Dauer ({kpis.openWithKnownDurationCount} offene Spiele mit bekannter Spieldauer) ·{" "}
+              Summe der Hauptstory-Dauer ({kpis.openWithKnownDurationCount} von {kpis.openCount} offenen Spielen, ohne Endlosspiele) ·{" "}
               {kpis.pileOfShameCount} {kpis.pileOfShameCount === 1 ? "Spiel" : "Spiele"} davon noch komplett ungespielt
               („Pile of Shame“)
             </p>
@@ -569,8 +569,8 @@ function KpiCard({
       }`}
     >
       <div className="text-[clamp(1rem,1.9vw,1.5rem)] font-bold leading-tight tabular-nums">{value}</div>
-      <div className="mt-0.5 truncate text-[11px] font-medium text-white/80 sm:text-xs">{label}</div>
-      <div className="mt-0.5 truncate text-[10px] text-white/55 sm:text-[11px]">{sub}</div>
+      <div className="mt-0.5 text-[11px] leading-snug font-medium text-white/80 sm:text-xs">{label}</div>
+      <div className="mt-0.5 text-[10px] leading-snug text-white/55 sm:text-[11px]">{sub}</div>
     </div>
   );
 }

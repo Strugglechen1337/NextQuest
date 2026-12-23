@@ -1,4 +1,4 @@
-import { getStoryProgressPercent } from "./stats";
+import { getStoryProgressPercent, isOpenOwned } from "./stats";
 import { formatMinutes } from "./suggest";
 import type { Game } from "./types";
 
@@ -97,13 +97,13 @@ function isGameCompleted(g: Game): boolean {
   return g.completed || g.status === "completed";
 }
 
-/** Zählt offene, noch nie gespielte Spiele (Pile of Shame). */
+/** Zählt gekaufte, offene, noch nie gespielte Spiele (Pile of Shame). */
 export function countPileOfShame(games: readonly Game[]): number {
-  return games.filter((g) => !isGameCompleted(g) && g.playtimeMin === 0).length;
+  return games.filter((g) => isOpenOwned(g) && g.playtimeMin === 0).length;
 }
 
 export function getPileOfShameGameIds(games: readonly Game[]): number[] {
-  return games.filter((g) => !isGameCompleted(g) && g.playtimeMin === 0).map((g) => g.id);
+  return games.filter((g) => isOpenOwned(g) && g.playtimeMin === 0).map((g) => g.id);
 }
 
 /** Erzeugt einen sprechenden deutschen Standardtitel für ein Ziel. */
@@ -355,7 +355,9 @@ export function evaluateGoal(goal: Goal, games: readonly Game[], now: Date = new
   if (goal.kind === "reduce_pile") {
     const currentPile = countPileOfShame(games);
     const baseline = goal.baselinePileCount ?? currentPile;
-    const diffFromCount = Math.max(0, baseline - currentPile);
+    const baselineIds = goal.baselinePileGameIds;
+    // Mit gemerkten Spielen zählt nur, was davon gespielt wurde – sonst würden Abgänge aus dem Abo als Erfolg gelten.
+    const diffFromCount = baselineIds?.length ? 0 : Math.max(0, baseline - currentPile);
 
     let matchedFromBaseline: Game[] = [];
     if (goal.baselinePileGameIds && goal.baselinePileGameIds.length > 0) {

@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { PLATFORMS, type PlatformId } from "@/lib/platforms";
+import { useDialog } from "./useDialog";
 
 export function PlatformPill({ platform, size = "sm" }: { platform: PlatformId; size?: "sm" | "md" }) {
   const p = PLATFORMS[platform] ?? PLATFORMS.other;
@@ -90,17 +91,8 @@ export function Modal({
   title?: ReactNode;
   footer?: ReactNode;
 }) {
-  useEffect(() => {
-    if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open, onClose]);
+  const ref = useDialog(open, onClose);
+  const titleId = useId();
 
   if (!open) return null;
 
@@ -110,15 +102,18 @@ export function Modal({
       onClick={onClose}
     >
       <div
+        ref={ref}
         role="dialog"
         aria-modal="true"
-        className={`relative flex max-h-[100dvh] w-full flex-col overflow-hidden border-white/10 bg-[#11141d] shadow-2xl max-sm:h-[100dvh] max-sm:border-t sm:max-h-[min(90dvh,52rem)] sm:rounded-2xl sm:border ${
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className={`relative flex max-h-[100dvh] w-full flex-col pr-[var(--safe-right)] pl-[var(--safe-left)] outline-none overflow-hidden border-white/10 bg-[#11141d] shadow-2xl max-sm:h-[100dvh] max-sm:border-t sm:max-h-[min(90dvh,52rem)] sm:rounded-2xl sm:border ${
           wide ? "sm:max-w-3xl" : "sm:max-w-lg"
         }`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sticky top-0 z-20 flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#11141d]/95 px-4 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] backdrop-blur sm:px-5 sm:py-3.5">
-          <div className="min-w-0 flex-1 truncate text-base font-bold sm:text-lg">{title}</div>
+          <div id={titleId} className="min-w-0 flex-1 truncate text-base font-bold sm:text-lg">{title}</div>
           <button
             type="button"
             onClick={onClose}

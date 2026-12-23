@@ -47,10 +47,7 @@ export function Setup() {
         </div>
       </header>
 
-      <Updates />
       <IgdbStep data={data} reload={load} />
-      <Automation />
-      <Backup />
       <SteamStep data={data} reload={load} />
       <GamePassStep data={data} reload={load} />
       <XboxStep data={data} reload={load} />
@@ -58,6 +55,9 @@ export function Setup() {
       <GogStep data={data} reload={load} />
       <EpicStep data={data} reload={load} />
       <ComingSoon />
+      <Automation />
+      <Backup />
+      <Updates />
       <DemoStep data={data} reload={load} />
 
       <div className="text-center">
@@ -196,7 +196,7 @@ function IgdbStep({ data, reload }: StepProps) {
           Deutsche Beschreibungen laden
         </button>
         <span className="text-sm text-white/55">
-          Deutsche Texte: {data.games.filter((g) => g.summaryDe).length} von {data.games.length} Spielen
+          Deutsche Texte: {data.stats.germanTexts} von {data.games.length} Spielen
         </span>
       </div>
       {progress && (
